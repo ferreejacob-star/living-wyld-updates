@@ -1,0 +1,1 @@
+import{capModelTextures as n}from"./tex-cap.js?v=508";import{both as d}from"../game/model-loader.js?v=508";function x(a,p=1024,c=1024){return class extends a{constructor(...e){super(...e);try{d(this)}catch{}}load(D,r,o,s){return super.load(D,e=>{try{e&&e.scene&&n(e.scene,p,c)}catch{}r&&r(e)},o,s)}}}export{x as makeCappedLoader};

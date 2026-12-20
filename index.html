@@ -1,0 +1,2490 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Living Wyld — Emberwild</title>
+<meta name="description" content="Hatch a kin, raise it hard or warm, and walk ten wild regions.">
+<meta name="theme-color" content="#0c0514">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Living Wyld">
+<!-- [PWA 351] the home-screen app: landscape, standalone, no browser chrome.
+     The manifest carries the same colours as the page, so the launch splash
+     is the game's own night and not a white flash. -->
+<link rel="manifest" href="./manifest.webmanifest">
+<link rel="apple-touch-icon" sizes="192x192" href="./icon-192.png">
+<link rel="apple-touch-icon" sizes="512x512" href="./icon-512.png">
+<link rel="icon" sizes="192x192" href="./icon-192.png">
+<link rel="icon" sizes="512x512" href="./icon-512.png">
+<style>
+  :root {
+    color-scheme: dark;
+    --bg:#0f0a16; --ink:#f4ead8; --mu:#b9a8c8; --ln:#4a3568;
+    --ac:#ff8a3d; --ac2:#ffd36a; --hp:#5ad46a; --hp2:#ff5a3a; --bond:#ff9ad0; --drill:#7ac8ff;
+    /* build 517: the stage reads these. A phone notch moves the frame, not the UI. */
+    --wyld-safe-top: env(safe-area-inset-top, 0px);
+    --wyld-safe-right: env(safe-area-inset-right, 0px);
+    --wyld-safe-bottom: env(safe-area-inset-bottom, 0px);
+    --wyld-safe-left: env(safe-area-inset-left, 0px);
+  }
+  * { box-sizing: border-box; }
+  /* [GFX PASS] one authored 16:9 frame on every device. The game is laid out at
+     1280x720 and game.js scales the whole page to fit the window, so a phone in
+     landscape, a tablet and a monitor all show the HUD in the same place at the
+     same proportions instead of three different crops. The margin around it is
+     the letterbox. */
+  /* the page background is the game's own night, so the one device pixel a
+     rounding error could ever leave at an edge is part of the frame and not a
+     black outline around it */
+  html { display: flex; align-items: center; justify-content: center; background: var(--bg, #0b0512); }
+  /* the viewport clips, the stage does not: the title screen is grown back out
+     to the whole window and must not be cut off at the 1280-wide stage edge */
+  html { overflow: hidden; }
+  body { margin: 0; height: 100%; overflow: visible; }
+  body { width: 1280px; height: 720px; flex: none; position: relative; transform-origin: 50% 50%;
+    overscroll-behavior: none; background: var(--bg); color: var(--ink); font-family: "Trebuchet MS", Verdana, sans-serif; touch-action: none; user-select: none; -webkit-user-select: none; }
+  canvas { display: block; width: 100%; height: 100%; }
+  /* the body's transform makes it the containing block for these, so a fixed
+     layer is the stage box, not the window: HUD and canvas stay in register */
+  #ui { position: fixed; inset: 0; pointer-events: none; }
+  #ui > * { pointer-events: auto; }
+  /* a portrait phone gets a card instead of the world squeezed into a slot */
+  @media (orientation: portrait) and (max-width: 900px) {
+    body { display: none; }
+    html::after {
+      content: "Rotate the phone sideways\A\A Living Wyld plays in 16:9 landscape — turn the phone on its side and the world comes back.";
+      white-space: pre-wrap; position: fixed; inset: 0; z-index: 9999;
+      display: flex; align-items: center; justify-content: center; text-align: center;
+      padding: 10vw; background: radial-gradient(ellipse at 50% 40%, #2a1745, #0b0512 72%);
+      color: var(--ac2); font: bold 18px/1.65 "Trebuchet MS", Verdana, sans-serif; letter-spacing: 1px;
+    }
+  }
+
+  #top { position: absolute; top: 10px; left: 12px; right: 12px; display: flex; gap: 10px; justify-content: space-between; align-items: flex-start; }
+  #where { font: bold 15px Georgia, serif; letter-spacing: 2px; color: var(--ac2); text-shadow: 0 2px 6px #000; }
+  #where { white-space: nowrap; }
+  #where small { display: block; font: 11px Verdana, sans-serif; letter-spacing: 1px; color: var(--mu); }
+  #objective { margin-top: 5px; max-width: 250px; font: 10px/1.45 Verdana, sans-serif; letter-spacing: .06em; color: var(--ac2); text-shadow: 0 1px 4px #000; }
+  #stats { text-align: right; font-size: 12px; color: var(--mu); line-height: 1.5; text-shadow: 0 1px 4px #000; }
+  #stats b { color: var(--ink); }
+  #stats .b { color: var(--bond); } #stats .d { color: var(--drill); }
+
+  #hint { position: absolute; left: 50%; bottom: 92px; transform: translateX(-50%); font-size: 12px; color: var(--mu); text-shadow: 0 1px 4px #000; text-align: center; max-width: min(92%, 760px); line-height: 1.5; }
+
+  /* ---- phone legibility -------------------------------------------------
+     The stage is 720 tall and scaled to the glass, so on a landscape phone a
+     10 px stage row draws about five device pixels — legible on a monitor and
+     unreadable in the hand. --ui-text is the same counter-scale the thumb
+     controls already use, and it is exactly 1 on a desktop screen, so nothing
+     moves there. The long, wrapping rows take a gentler factor so they cannot
+     grow down into the minimap. */
+  #where small { font-size: calc(11px * min(var(--ui-read, 1), 1.9)); }
+  #objective { font-size: calc(10px * min(var(--ui-read, 1), 1.75)); max-width: calc(250px * min(var(--ui-read, 1), 1.5)); }
+  #stats { font-size: calc(12px * min(var(--ui-read, 1), 1.75)); }
+  #hint { font-size: calc(12px * min(var(--ui-read, 1), 1.6)); }
+  #toast { font-size: calc(13px * min(var(--ui-read, 1), 1.9)); }
+  /* the readouts are taller now, so the dials below them move down with them */
+  @media (max-height: 560px) {
+    #minimap { top: calc(132px + env(safe-area-inset-top, 0px)); }
+    #skyDial { top: calc(242px + env(safe-area-inset-top, 0px)); }
+  }
+
+  /* a real thumbstick: drag it and the kin follows the tilt, no d-pad */
+  #stick { position: absolute; left: calc(18px + env(safe-area-inset-left, 0px)); bottom: calc(18px + env(safe-area-inset-bottom, 0px)); width: 128px; height: 128px; touch-action: none; cursor: grab; -webkit-tap-highlight-color: transparent; }
+  #stickBase { position: absolute; inset: 0; border-radius: 50%; border: 2px solid #6a4f8f;
+    background: radial-gradient(circle at 50% 38%, #2c1d48f2, #120b1ff5 72%);
+    box-shadow: inset 0 2px 18px #000a, inset 0 -8px 22px #0006, 0 8px 22px #0008; }
+  #stickBase::before { content: ''; position: absolute; inset: 15px; border-radius: 50%; border: 1px dashed #ffffff1f; }
+  #stickKnob { position: absolute; left: 50%; top: 50%; width: 54px; height: 54px; margin: -27px 0 0 -27px; border-radius: 50%;
+    background: radial-gradient(circle at 38% 30%, #ffe1b8, #ff9a45 52%, #b8451a); border: 2px solid #ffe6c4;
+    box-shadow: 0 5px 14px #0009, 0 0 16px #ff8a3d55; transition: box-shadow .15s ease; will-change: transform; }
+  #stick.on #stickKnob { box-shadow: 0 5px 16px #000b, 0 0 28px #ffb066cc; }
+  #stickLabel { position: absolute; left: 0; right: 0; bottom: calc(100% + 6px); text-align: center; font: 8px/1.4 Verdana, sans-serif; letter-spacing: 2px; color: #a08fba; text-shadow: 0 1px 3px #000c; pointer-events: none; }
+
+  /* [MOVE] SPRINT — a toggle, not a hold, so it can sit still on a phone while
+     both thumbs stay on the stick. Letters only and the same plum plate as the
+     HUD: the word says what it will do (WALK / SPRINT), the hairline under it is
+     stamina, and inside the walls it dims to IN TOWN because running is not
+     allowed there. Hidden during a fight, where the bar owns the corner. */
+  #btnSprint { position: absolute; left: calc(18px + env(safe-area-inset-left, 0px)); bottom: calc(174px + env(safe-area-inset-bottom, 0px));
+    width: 96px; height: 30px; padding: 0; border-radius: 8px; border: 1px solid #6a4f8f;
+    background: linear-gradient(#221638ee, #120b1fe8); color: #b9a8d8;
+    font: bold 10px/1 Verdana, sans-serif; letter-spacing: 2px; text-shadow: 0 1px 3px #000c; overflow: hidden;
+    transition: color .18s ease, border-color .18s ease, box-shadow .18s ease; }
+  #btnSprint b { position: relative; z-index: 2; font-weight: bold; }
+  #btnSprint.on { color: #ffe6c4; border-color: #ffb066; box-shadow: 0 0 16px #ff8a3d66; }
+  #btnSprint.off { color: #6a5f80; border-color: #3a2a56; }
+  #btnSprint:active { filter: brightness(1.3); }
+  body.battling #btnSprint { display: none; }
+  /* [REST] sprint's plate again, stacked above it: what this ground will do for
+     a night's sleep and what it costs. Amber when the ground is risky, plum
+     when it is safe. Letters only, and gone during a fight. */
+  #btnRest { position: absolute; left: calc(18px + env(safe-area-inset-left, 0px)); bottom: calc(212px + env(safe-area-inset-bottom, 0px));
+    width: 96px; height: 30px; padding: 0; border-radius: 8px; border: 1px solid #3a2a56;
+    background: linear-gradient(#221638ee, #120b1fe8); color: #b9a8d8;
+    font: bold 9px/1 Verdana, sans-serif; letter-spacing: 1px; text-shadow: 0 1px 3px #000c;
+    transition: color .18s ease, border-color .18s ease, box-shadow .18s ease; }
+  #btnRest.risky { color: #ffcf9c; border-color: #a9632f; }
+  #btnRest.safe { color: #ffe6c4; border-color: #ffb06699; box-shadow: 0 0 14px #ff8a3d44; }
+  #btnRest.hide, body.battling #btnRest { display: none; }
+  #btnRest:active { filter: brightness(1.3); }
+  #restFade { position: fixed; inset: 0; background: #07050a; opacity: 0; pointer-events: none; z-index: 44; }
+  #restSkip { position: fixed; inset: 0; z-index: 45; display: none; }
+  #restSkip.on { display: block; }
+  /* [FOOD] the fishing button, stacked over rest, and the two bars that are the
+     whole mini-game: tension over progress. */
+  #btnFish { position: absolute; left: calc(18px + env(safe-area-inset-left, 0px)); bottom: calc(250px + env(safe-area-inset-bottom, 0px));
+    width: 96px; height: 30px; padding: 0; border-radius: 8px; border: 1px solid #3a2a56;
+    background: linear-gradient(#221638ee, #120b1fe8); color: #b9a8d8;
+    font: bold 9px/1 Verdana, sans-serif; letter-spacing: 1px; text-shadow: 0 1px 3px #000c; }
+  #btnFish.safe { color: #ffe6c4; border-color: #ffb06699; box-shadow: 0 0 14px #ff8a3d44; }
+  #btnFish.risky { color: #ffcf9c; border-color: #a9632f; }
+  #btnFish.hide, body.battling #btnFish { display: none; }
+  #btnFish:active { filter: brightness(1.3); }
+  #fishHud { position: fixed; left: 50%; transform: translateX(-50%);
+    bottom: calc(150px + env(safe-area-inset-bottom, 0px)); width: min(340px, 74vw);
+    display: none; pointer-events: none; z-index: 30; }
+  #fishHud.on { display: block; }
+  #fishHud b { display: block; text-align: center; font: bold 10px/1.5 Verdana, sans-serif;
+    letter-spacing: 2px; color: #ffd9a0; text-shadow: 0 1px 3px #000c; }
+  #fishOdds { display: block; text-align: center; font: 9px/1.4 Verdana, sans-serif;
+    letter-spacing: 1px; color: #b9a8d8; text-shadow: 0 1px 3px #000c; }
+  #restHint { font-style: normal; font-size: 8px; letter-spacing: 1px; color: #ffb066; margin-left: 6px; opacity: .9; }
+  .kc-bar.energy.restable i { box-shadow: 0 0 10px #ffb066; }
+  /* [436] very low energy reads at a glance on the card he already has: the
+     bar pulses, the edge warms, and the word TIRED sits beside ENERGY.
+     No new screen, and nothing moves in the middle of the view. */
+  #kinCard.low { border-color: #b25a33; box-shadow: 0 8px 22px #0009, inset 0 1px 0 #ffffff12, 0 0 0 1px #ff7a3d33; }
+  #kinCard.low .kc-bar.energy i { background: linear-gradient(90deg, #ff6a35, #ffb066); animation: kcpulse 1.3s ease-in-out infinite; }
+  #kinCard.low .kc-lbl span, #kinCard.low #energyText { color: #ffb066; }
+  #kinCard.low .kc-lbl > span::after { content: ' \00B7 TIRED'; color: #ff9a70; }
+  #kinCard.spent { border-color: #7a2f22; }
+  @keyframes kcpulse { 0%, 100% { opacity: 1; } 50% { opacity: .5; } }
+  @media (prefers-reduced-motion: reduce) { #kinCard.low .kc-bar.energy i { animation: none; } }
+
+  /* A phone held sideways is about 406 px tall. The action row shares that
+     height with the thumbstick and the battle bar, so its buttons have to stay
+     thumb-sized instead of shrinking, and a double tap must not zoom the page
+     out from under a fight. */
+  button { touch-action: manipulation; }
+
+  /* short glass, held sideways: the whole title has to fit one screen with the
+     ornate wordmark, the three letters and the build badge all inside it */
+  @media (max-height: 430px) {
+    #title { justify-content: center; padding-left: 2%; padding-right: 2%; }
+    #titleInner { width: min(400px, 52vw); max-width: min(400px, 52vw); gap: 4px; max-height: 100%; }
+    #title .kicker { font-size: 9px; letter-spacing: .34em; text-indent: .34em; }
+    #title .ornament { width: 168px; }
+    #title h1 { font-size: clamp(38px, 9.4vh, 62px); letter-spacing: .08em; }
+    #title h2 { font-size: 11px; letter-spacing: .38em; text-indent: .38em; margin-top: 2px; }
+    #titleRule { width: 240px; }
+    #title .row { margin-top: 6px; gap: 2px; }
+    #title .row button { font-size: clamp(26px, 6.4vh, 40px); padding: 3px 2px 7px; letter-spacing: .16em; text-indent: .16em; }
+    #titleCredits { font-size: 8px; }
+    #title #worldLine { font-size: 9px; }
+    /* the fight on a narrow landscape phone: both control blocks are drawn from
+       the game's own battle class, so the attack and the ring cannot be missing
+       while a duel is running, and neither is under the thumbstick */
+    body.battleOn #combatBar { display: flex; bottom: calc(10px + env(safe-area-inset-bottom, 0px));
+      left: 50%; transform: translateX(-50%); padding: 6px 8px 7px; gap: 6px; max-width: calc(100vw - 250px); }
+    body.battleOn #combatBar #cbAttack { width: 58px; height: 58px; }
+    body.battleOn #combatBar .cbSkill { width: 44px; height: 44px; }
+    body.battleOn #skillCluster { display: flex; bottom: calc(76px + env(safe-area-inset-bottom, 0px)); right: calc(10px + env(safe-area-inset-right, 0px)); }
+    body.battleOn #skillCluster #skAttack { width: 52px; height: 52px; }
+    body.battleOn #skillCluster .skBtn { width: 40px; height: 40px; }
+    #acts { gap: 4px; }
+    #acts button, #bMoves button { min-height: 40px; min-width: 46px; font-size: 10px; padding: 4px 7px; }
+    #stick { width: 104px; height: 104px; }
+    #stickLabel { display: none; }
+    /* [HUD] the skill ring was the one touch control with no counter-scale, so on
+       a phone held sideways it drew at about half size (50px -> 27px) beside a
+       joystick that kept its physical size. It takes the inverse now, anchored at
+       the thumb, and the stack is smaller so it still fits the 720px stage at the
+       largest inverse (about 581px + the 16px inset). */
+    #skillCluster { transform: scale(var(--ui-inv-cluster, var(--ui-inv, 1))); transform-origin: bottom right; gap: 4px; }
+    .skBtn { width: 42px; height: 42px; }
+    #skAttack { width: 56px; height: 56px; }
+    .skBtn .skLab { font-size: 7px; }
+    .skBtn .skMp { font-size: 8px; }
+    #cbVitals { width: 96px; }
+  }
+  #acts { position: absolute; right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(16px + env(safe-area-inset-bottom, 0px)); display: flex; flex-wrap: wrap; gap: 6px; width: 200px; justify-content: flex-end; }
+  /* the touch layer keeps a physical size when the 16:9 stage is scaled down */
+  #stick, #acts { transform: scale(var(--ui-inv, 1)); }
+  #stick { transform-origin: bottom left; }
+  #acts { transform-origin: bottom right; }
+  #btnTalk, #btnStrike { font-size: calc(13px * var(--ui-text, 1)); }
+  /* the fight's move bar is text on a phone, so it keeps a readable size too */
+  #bMoves button { font-size: calc(13px * var(--ui-text, 1)); }
+  #acts button { font-size: 13px; padding: 9px 11px; }
+
+  button { background: linear-gradient(#3a66d8, #14308a); border: 2px solid #dfe8ff; border-radius: 10px; color: #fff; font-family: inherit; font-size: 15px; padding: 10px 14px; text-shadow: 1px 1px #0006; }
+  button:active { filter: brightness(1.25); }
+  button.ghost { background: linear-gradient(#2a2140, #17102a); border-color: var(--ln); }
+  button.warm { background: linear-gradient(#ff9a45, #b8451a); border-color: #ffd9a8; }
+  button.cool { background: linear-gradient(#4a8ac8, #1a3a68); border-color: #c8e8ff; }
+  button:disabled { opacity: .45; }
+
+  #yard { position: absolute; left: 50%; bottom: 236px; transform: translateX(-50%); display: none; text-align: center; background: #1a1030e6; border: 2px solid var(--ln); border-radius: 14px; padding: 9px 14px; max-width: 86%; }
+  #yard.on { display: block; }
+  #yardTitle { font: bold 12px Georgia, serif; letter-spacing: 3px; color: var(--ac2); }
+  #yardInfo { font-size: 10px; color: var(--mu); margin: 4px 0 8px; letter-spacing: .04em; }
+  #btnStrike { padding: 10px 26px; font-size: 14px; letter-spacing: 2px; }
+
+
+
+  /* ---- [ITEMS] inventory panel ------------------------------------------- */
+  .invTabs { display: flex; gap: 6px; margin: 4px 0 10px; }
+  .invTabs button { min-height: 40px; padding: 0 14px; }
+  .invTabs button.on { background: #3a2450; border-color: #ffcf9e66; color: #ffe9cf; }
+  .invSlots { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+  .invSlot { min-height: 64px; border: 1px dashed #ffffff40; border-radius: 12px; background: #150d22;
+    color: #e4d8ee; display: flex; flex-direction: column; align-items: center; justify-content: center;
+    gap: 2px; font: 600 13px/1.15 inherit; padding: 6px; cursor: pointer; }
+  .invSlot.filled { border-style: solid; border-color: #ffcf9e55; background: #241735; color: #ffe9cf; }
+  .invSlot small { font-size: 8px; opacity: .55; text-transform: uppercase; letter-spacing: .05em; }
+  .invSlot i { font-style: normal; font-size: 15px; }
+  .invGrid { display: grid; grid-template-columns: 1fr; gap: 8px; margin: 6px 0 10px; }
+  @media (min-width: 760px) { .invGrid { grid-template-columns: repeat(2, 1fr); } }
+  .invCard { position: relative; min-height: 64px; border: 1px solid #ffcf9e44; border-radius: 12px;
+    background: #241733; color: #fff3e2; display: flex; flex-direction: row; align-items: center;
+    gap: 10px; padding: 10px 12px; padding-right: 52px; text-align: left; cursor: pointer;
+    font: 600 15px/1.25 inherit; overflow: hidden; }
+  .invCard .invIcon { display: inline-flex; align-items: center; justify-content: center;
+    width: 40px; height: 40px; flex: none; border-radius: 10px; background: #120b1e; font-size: 22px; }
+  .invCard small { display: block; margin-top: 2px; font-size: 12px; color: #cbbbd8;
+    letter-spacing: .04em; text-transform: none; opacity: 1; }
+  .invCard:active { transform: scale(.97); }
+  .invCard .invIcon { font-style: normal; font-size: 22px; }
+  .invCard small { font-size: 9px; opacity: .6; text-transform: uppercase; letter-spacing: .05em; }
+  .invQty { position: absolute; top: 50%; right: 10px; transform: translateY(-50%); font-size: 15px;
+    font-weight: 700; color: #ffe9cf; background: #120b1e; border: 1px solid #ffcf9e33;
+    border-radius: 10px; padding: 4px 9px; }
+  .invDetail { border-top: 1px solid #ffffff2e; padding-top: 10px; min-height: 96px;
+    color: #f0e6f6; font-size: 14px; line-height: 1.5; }
+  .invDetail h3 { margin: 0 0 4px; font-size: 15px; }
+  .invEmpty { grid-column: 1 / -1; }
+
+  /* ---- [SKILLS MENU] one clear way to see and use skills ------------------ */
+  #btnSkillsMenu { position: fixed; left: 12px; bottom: calc(206px + env(safe-area-inset-bottom, 0px));
+    z-index: 9; min-height: 44px; padding: 0 18px; border-radius: 999px; border: 1px solid #ffcf8e77;
+    background: #1c1130ee; color: #ffe9cf; font: 700 12px/1 system-ui, sans-serif; letter-spacing: 2px;
+    box-shadow: 0 6px 18px #0007; cursor: pointer; }
+  #btnSkillsMenu:active { transform: scale(.96); }
+  #btnSkillsMenu[disabled] { opacity: .45; }
+
+
+
+
+  /* ---- [SKILLS] right-hand ability cluster ---------------------------------
+     Right edge, clear of the joystick (left) and the launcher (bottom left), and
+     above the browser chrome via the safe-area inset. Attack sits at the bottom,
+     biggest, under the thumb; frequency falls off as you go up. */
+  #skillCluster { position: absolute; right: calc(12px + env(safe-area-inset-right, 0px));
+    bottom: calc(16px + env(safe-area-inset-bottom, 0px)); display: none;
+    flex-direction: column; align-items: flex-end; gap: 6px; z-index: 7;
+    touch-action: none; -webkit-tap-highlight-color: transparent; }
+  #skillCluster.on { display: flex; }
+  /* [BUILD 409] the thumb row. His screenshots never had an attack or a skill
+     because the cluster was only shown once a live combat object existed, and in
+     explore there is none. It is a row now, above the stick where the thumb
+     rests, and it is on whenever the world is being walked. */
+  #skillCluster { flex-direction: row; align-items: flex-end; gap: 7px; }
+  #skillCluster .skBtn { width: 46px; height: 46px; }
+  #skillCluster #skAttack { width: 58px; height: 58px; }
+  .skBtn { position: relative; width: 50px; height: 50px; border-radius: 50%;
+    border: 1px solid #ffffff2e; background: radial-gradient(120% 120% at 50% 22%, #3a2450, #1b1029);
+    color: #ffe9cf; display: flex; flex-direction: column; align-items: center;
+    justify-content: center; gap: 0; padding: 0; cursor: pointer; overflow: hidden;
+    transition: transform .06s ease, box-shadow .12s ease, filter .12s ease; }
+  #skAttack { width: 68px; height: 68px; background: radial-gradient(120% 120% at 50% 18%, #b4603a, #5e2418);
+    box-shadow: 0 4px 14px #0008, inset 0 1px 0 #ffd9b440; }
+  #skAttack .skIco { font-size: 22px; }
+  .skBtn .skIco { font-style: normal; font-size: 15px; line-height: 1.1; }
+  .skBtn .skLab { font: 600 7.5px/1 inherit; letter-spacing: .04em; text-transform: uppercase; opacity: .8; }
+  .skBtn .skMp { position: absolute; top: 1px; right: 4px; font: 700 8.5px/1 inherit; color: #7fd8ff; }
+  .skBtn .skKey { position: absolute; top: 1px; left: 4px; font: 600 8px/1 inherit; opacity: .5; display: none; }
+  @media (min-width: 900px) { .skBtn .skKey { display: block; } }
+  .skBtn .skCd { position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background: conic-gradient(#000000b0 var(--a, 0deg), #0000 0); }
+  .skBtn .skNum { position: absolute; inset: 0; display: none; align-items: center;
+    justify-content: center; font: 700 13px/1 inherit; color: #fff; text-shadow: 0 1px 4px #000; }
+  .skBtn:active, .skBtn.press { transform: scale(.92); box-shadow: 0 0 0 2px #ffcf9e99, 0 0 16px #ffb06666; }
+  /* three states, three looks */
+  .skBtn.cd { filter: saturate(.6) brightness(.72); }
+  .skBtn.nomp { filter: grayscale(.9) brightness(.55); }
+  .skBtn.nomp .skMp { color: #ff6b5a; }
+  .skBtn.ready { box-shadow: 0 0 0 1px #7affb955, 0 0 12px #57e08a33; }
+  .skBtn.pulse { animation: skPulse .45s ease-out 1; }
+  @keyframes skPulse { 0% { box-shadow: 0 0 0 2px #9cffc0cc, 0 0 20px #57e08a88; } 100% { box-shadow: 0 0 0 1px #7affb955, 0 0 12px #57e08a33; } }
+  #kinStatus { display: flex; align-items: center; gap: 4px; padding: 3px 7px;
+    border-radius: 999px; background: #160d24dd; border: 1px solid #ffffff22;
+    font: 600 8px/1 inherit; color: #cfe8d8; }
+  #kinStatus i { font-style: normal; font-size: 11px; }
+  #kinStatus.ready { border-color: #7affb955; }
+  /* target lock, top of screen, thin and out of the damage numbers' way */
+  /* [HUD] below the title plaque: at 8px the locked kin's name and HP bar drew
+     straight through "Living Wyld" on any window taller than 560px, where the
+     plaque is shown */
+  #targetBar { position: absolute; left: 50%; transform: translateX(-50%);
+    top: calc(40px + env(safe-area-inset-top, 0px)); width: min(46vw, 260px);
+    display: none; flex-direction: column; gap: 3px; align-items: center; z-index: 6;
+    pointer-events: none; }
+  #targetBar.on { display: flex; }
+  #targetBar b { font: 700 9.5px/1 inherit; letter-spacing: .1em; color: #ffe0cf;
+    text-shadow: 0 1px 4px #000; }
+  .tgtHp { width: 100%; height: 3px; border-radius: 2px; background: #00000066; overflow: hidden; }
+  .tgtHp i { display: block; height: 100%; width: 100%; background: linear-gradient(90deg, #ff5a4a, #ffa06a); }
+  #cbMpGhost { position: absolute; right: 0; top: 0; height: 100%; width: 0;
+    background: #ffffff88; transition: width .12s ease; }
+  /* ---- [LIVE] HP and MP, above the bar ------------------------------------ */
+  /* the vitals live in ONE place now: at the top of the right-hand cluster */
+  #cbVitals { position: relative; width: 116px; display: flex; flex-direction: column; gap: 3px;
+    padding: 4px 6px; border-radius: 10px; background: #160d24cc; border: 1px solid #ffffff1f; }
+  .cbBar { height: 4px; border-radius: 2px; background: #ffffff1c; overflow: hidden; }
+  .cbBar i { display: block; height: 100%; width: 100%; transition: width .12s linear; }
+  .cbBar.hp i { background: linear-gradient(90deg, #ff6b5a, #ffb066); }
+  /* quarter ticks so the HP bar can be read at a glance, not measured */
+  .cbBar.hp em { position: absolute; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(90deg, #0000 0 calc(25% - 1px), #0b0614cc calc(25% - 1px) 25%); }
+  .cbBar { position: relative; }
+  .cbBar.mp.flash { box-shadow: 0 0 0 1px #ff6b5acc, 0 0 10px #ff6b5a66; animation: mpFlash .4s ease-out 1; }
+  @keyframes mpFlash { 0% { background: #ff6b5a88; } 100% { background: #ffffff1c; } }
+  .cbBar.mp em { position: absolute; top: 0; right: 0; height: 100%; width: 0;
+    background: #ffffffcc; transition: width .15s ease; }
+  .cbBar.mp i { background: linear-gradient(90deg, #4a8fff, #7fd8ff); }
+  #combatBar.hurt { box-shadow: 0 0 0 2px #ff4a3a88, 0 10px 30px #000a; }
+  #combatBar #cbRes { top: 13px; }
+  /* ---- [KIN] out-of-duel command state ------------------------------------ */
+  #partnerState { position: absolute; left: 50%; transform: translateX(-50%);
+    bottom: calc(104px + env(safe-area-inset-bottom, 0px)); display: none;
+    padding: 4px 10px; border-radius: 999px; border: 1px solid #7fd8ff44;
+    background: #0e2233ee; color: #bfe8ff; font: 700 9px/1 inherit; letter-spacing: .12em;
+    z-index: 6; pointer-events: none; }
+  #partnerState.on { display: block; }
+  #kinCmds button.locked { opacity: .45; filter: grayscale(1); }
+  #kinCmds button.locked small { display: block; }
+  #kinCmds button small { display: block; margin: 2px 0 0; font-size: 9px; opacity: .6; }
+  /* ---- [COMBAT] thumb-first combat bar ------------------------------------
+     Bottom centre, clear of the stick (bottom-left, 128 px) and the launcher.
+     The battle sheet is lifted above it while a duel runs, so the two never
+     fight for the same pixels. Everything here is driven from game state; a
+     slot's sweep is a conic gradient whose stop is a CSS variable set per frame. */
+  #combatBar { position: absolute; left: 50%; transform: translateX(-50%);
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    display: none; align-items: flex-end; gap: 8px; z-index: 6;
+    padding: 8px 10px 9px; border-radius: 18px;
+    background: linear-gradient(#241733ee, #120a1ff2); border: 1px solid #ffffff1f;
+    box-shadow: 0 10px 30px #000a; touch-action: none; -webkit-tap-highlight-color: transparent; }
+  #combatBar.on { display: flex; }
+  body.battleOn #battle { bottom: calc(112px + env(safe-area-inset-bottom, 0px)); }
+  #cbSlots { display: none; }   /* [SKILLS] moved to #skillCluster on the right */
+  .cbBtn { position: relative; border: 1px solid #ffffff26; border-radius: 14px;
+    background: radial-gradient(120% 120% at 50% 20%, #4a3058, #21132f);
+    color: #ffe9cf; font: 600 11px/1.05 inherit; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 2px; cursor: pointer;
+    transition: transform .07s ease, box-shadow .12s ease, filter .12s ease;
+    overflow: hidden; padding: 0; }
+  .cbBtn:active, .cbBtn.press { transform: scale(.93); box-shadow: 0 0 0 2px #ffcf9e99, 0 0 18px #ffb06666; }
+  #cbAttack { width: 74px; height: 74px; border-radius: 50%; font-size: 12px;
+    background: radial-gradient(120% 120% at 50% 18%, #b4603a, #5e2418);
+    box-shadow: 0 4px 14px #0008, inset 0 1px 0 #ffd9b440; }
+  #cbAttack .ico { font-size: 22px; }
+  .cbSkill { width: 54px; height: 54px; }
+  .cbSkill .ico { font-size: 17px; }
+  .cbSkill .key { position: absolute; top: 2px; left: 5px; font-size: 9px; opacity: .75; }
+  .cbBtn .lab { font-size: 8.5px; letter-spacing: .04em; opacity: .82; text-transform: uppercase; }
+  .cbBtn .cdSweep { position: absolute; inset: 0; pointer-events: none; border-radius: inherit;
+    background: conic-gradient(#000000b8 var(--a, 0deg), #0000 0); }
+  .cbBtn .cdNum { position: absolute; inset: 0; display: none; align-items: center; justify-content: center;
+    font: 700 15px/1 inherit; color: #fff; text-shadow: 0 1px 4px #000; }
+  .cbBtn.dim { filter: grayscale(.75) brightness(.6); }
+  .cbBtn.locked .ico { opacity: .35; }
+  .cbBtn.locked::after { content: '\1F512'; position: absolute; bottom: 3px; right: 4px; font-size: 9px; opacity: .7; }
+  .cbBtn.ready { box-shadow: 0 0 0 1px #7affb955, 0 0 14px #57e08a44; }
+  #cbRes { position: absolute; left: 10px; right: 10px; top: 3px; height: 3px; border-radius: 2px;
+    background: #ffffff1c; overflow: hidden; }
+  #cbRes i { display: block; height: 100%; width: 0%; background: linear-gradient(90deg, #ffd08a, #ff9d5c);
+    transition: width .18s ease; }
+  #cbKin { width: 46px; height: 46px; border-radius: 50%; margin-left: 2px; }
+  #kinCmds { position: absolute; right: 6px; bottom: calc(104px + env(safe-area-inset-bottom, 0px));
+    display: none; flex-direction: column; gap: 5px; padding: 7px; border-radius: 14px;
+    background: #160d24f5; border: 1px solid #ffffff22; box-shadow: 0 10px 24px #000a; z-index: 7; }
+  #kinCmds.on { display: flex; }
+  #kinCmds button { border: 1px solid #ffffff1f; border-radius: 9px; background: #2a1a3a;
+    color: #ffe9cf; font: 600 10.5px/1 inherit; padding: 9px 11px; text-align: left; cursor: pointer; }
+  #kinCmds button:active { transform: scale(.96); }
+  #kinCmds button small { opacity: .6; font-weight: 406; margin-left: 4px; }
+  .cbKeys { display: none; }
+  @media (min-width: 900px) { .cbKeys { display: inline; opacity: .55; font-size: 9px; margin-left: 3px; } }
+  @media (max-width: 390px) {
+    #cbAttack { width: 66px; height: 66px; }
+    .cbSkill { width: 48px; height: 48px; }
+    #combatBar { gap: 5px; padding: 7px 8px 8px; }
+  }
+  #battle { position: absolute; inset: auto 0 0 0; background: linear-gradient(#1a1030f2, #0c0716); border-top: 2px solid var(--ln); padding: 12px 14px calc(16px + env(safe-area-inset-bottom, 0px)); display: none; }
+  #battle.on { display: block; }
+  /* while the battle bar is up only the stick stays: the tamer walks and dashes
+     in a fight, and the stick rides just above the move bar so one thumb owns it */
+  body.battling #acts, body.battling #hint, body.battling #yard { display: none !important; }
+  body.battling #stick { display: block !important; width: 104px; height: 104px; opacity: .84;
+    left: calc(14px + env(safe-area-inset-left, 0px));
+    bottom: calc(var(--bpanel, 208px) + 12px + env(safe-area-inset-bottom, 0px)); }
+  #bTop { display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 8px; }
+  .bar { height: 9px; background: #1b1330; border: 1px solid var(--ln); border-radius: 6px; overflow: hidden; width: 140px; }
+  .bar i { display: block; height: 100%; width: 100%; background: var(--hp); transition: width .2s; }
+  .bar.low i { background: var(--hp2); }
+  #bMoves { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-top: 10px; }
+  #bLog { font-size: 12px; color: var(--mu); text-align: center; min-height: 18px; margin-top: 8px; }
+  #bDist { text-align: center; font-size: 12px; color: var(--ac2); letter-spacing: 2px; }
+
+  /* damage that floats off the kin it was dealt to */
+  .fxnum { position: absolute; transform: translate(-50%, -50%); font: bold 22px Georgia, serif; letter-spacing: 1px; color: var(--ac2); text-shadow: 0 2px 6px #000, 0 0 14px #ff8a3d; pointer-events: none; animation: fxRise .9s cubic-bezier(.2,.7,.3,1) forwards; }
+  .fxnum.glow { color: #ffd0a0; font-size: 26px; }
+  .fxnum.hurt { color: #ff8a72; text-shadow: 0 2px 6px #000, 0 0 14px #b8251a; }
+  .fxnum.big { font-size: 30px; letter-spacing: 2px; }
+  .fxnum.heal { color: #9fe07a; text-shadow: 0 2px 6px #000, 0 0 14px #3f7d2a; }
+  @keyframes fxRise {
+    0% { opacity: 0; transform: translate(-50%, -30%) scale(.55); }
+    16% { opacity: 1; transform: translate(-50%, -85%) scale(1.16); }
+    100% { opacity: 0; transform: translate(-50%, -210%) scale(1); }
+  }
+
+  /* a centred card rather than a wall of text: at 1440px the old full-width
+     panel left a metre of empty space between a label and its button */
+  /* [BUILD 420] the panel cap follows the screen, so a short phone never pushes
+   the kin card, the save card, the feeding card or the shop card off the edge. */
+#panel { z-index: 14; position: absolute; top: 4%; max-height: min(619px, calc(100dvh - 18px)); left: 50%; transform: translateX(-50%); width: min(760px, 92%); background: #170e28f9; border: 2px solid var(--ln); border-radius: 16px; padding: 18px; display: none; overflow: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; touch-action: pan-y; box-shadow: 0 24px 70px #000a; }
+  #panel.on { display: block; }
+  /* room on the right for the Close button, so a long name wraps instead of
+     running underneath it */
+  #panel h2 { margin: 0 0 10px; font: bold calc(22px * min(var(--ui-read, 1), 1.55)) Georgia, serif; color: var(--ac); letter-spacing: 2px; padding-right: 86px; line-height: 1.25; }
+  /* [READ] Quest asks and talk answers were 13 stage pixels, which is about
+     6.5 device pixels on a landscape phone. The body text of a panel now
+     carries the same counter-scale every HUD row already uses, and its lines
+     are capped at a measure that is still comfortable when it grows. */
+  #panel .row { display: flex; gap: 10px; align-items: center; padding: 8px 0; border-bottom: 1px solid #2c2044;
+    font-size: calc(15px * min(var(--ui-read, 1), 2)); line-height: 1.6; }
+  #panel .row > span { max-width: 68ch; }
+  #panel .row b { color: var(--ink); }
+  #panel .mu { color: var(--mu); }
+  #panel .x { position: absolute; top: 10px; right: 12px; }
+  #panel .acts { display: flex; gap: 8px; flex-wrap: wrap; margin: 12px 0 4px; }
+  .tag { display: inline-block; padding: 2px 7px; border-radius: 999px; font-size: 10px; letter-spacing: 1px; border: 1px solid var(--ln); }
+
+  #title { position: fixed; inset: 0; z-index: 20; background: radial-gradient(ellipse at 50% 32%, #4a2a8a, #0c0514 72%); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; text-align: center; padding: 22px; }
+  #title h1 { margin: 0; font: bold 40px Georgia, serif; letter-spacing: 6px; color: var(--ac); text-shadow: 0 0 26px #ff5a1a, 3px 3px #000; }
+  #title h2 { margin: 0; font: 13px Verdana, sans-serif; letter-spacing: 5px; color: var(--mu); }
+  #title p { margin: 0; color: var(--mu); font-size: 13px; max-width: 470px; line-height: 1.6; }
+  #title .row { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; }
+  #eggs { display: flex; gap: 10px; flex-wrap: wrap; justify-content: center; max-width: 640px; max-height: min(245px, 46dvh); overflow: auto; padding: 4px; }
+  /* the one moment both names are asked: on the title, before the egg hatches */
+  #nameRow { display: flex; gap: 16px; justify-content: center; flex-wrap: wrap; margin: 10px 0 2px; }
+  #nameRow label { display: flex; align-items: center; gap: 7px; font: 10px/1.6 Verdana, sans-serif; letter-spacing: 2px; color: var(--mu); }
+  #nameRow input { width: 132px; font: 13px/1.4 Georgia, serif; letter-spacing: 1px; padding: 6px 9px; border-radius: 8px;
+    border: 1px solid var(--ln); background: #140c22; color: var(--ink); text-align: center; }
+  #nameRow input::placeholder { color: #7a6a90; letter-spacing: .5px; }
+  /* [BUGFIX 411] the nest and panel inputs drew their hint in the browser's
+     near-black default, so the hint read as a blank field */
+  #panelBody input::placeholder, #panelBody textarea::placeholder { color: #9a8cb0; opacity: 1; }
+  #nameRow input:disabled { opacity: .45; }
+  /* the derived ranks: the keeper's is earned by wins, the kin's by stage */
+  #nameClass { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; margin: 6px 0 0;
+    font: 9px/1.4 Verdana, sans-serif; letter-spacing: 2px; text-transform: uppercase; color: #d3ac82; }
+  #nameClass span { padding: 2px 9px; border: 1px solid var(--ln); border-radius: 999px; }
+  .egg { width: 118px; padding: 9px 8px; border: 1px solid var(--ln); border-radius: 12px; background: #1a1130; color: var(--ink); font-family: inherit; font-size: 11px; line-height: 1.4; }
+  .egg b { display: block; font-size: 12px; margin-bottom: 2px; }
+  .egg:hover { border-color: var(--ac); }
+  .egg.sel { border-color: var(--ac2); box-shadow: 0 0 0 2px #ffd36a55 inset; }
+  /* a signature technique gets an anime cut-in: letterbox, speed lines, a name */
+  /* the chapter card: a keyframe, its place and its lines, over everything */
+  #storyCard { position: fixed; inset: 0; z-index: 60; cursor: pointer; overflow: hidden;
+    background: #05030a; opacity: 1; transition: opacity .24s ease; }
+  #storyCard.out { opacity: 0; }
+  #storyCard img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+    animation: scDrift 26s ease-in-out infinite alternate; }
+  @keyframes scDrift { from { transform: scale(1.02); } to { transform: scale(1.12) translate(-1.5%, -1.5%); } }
+  #storyCard .scShade { position: absolute; inset: 0;
+    background: linear-gradient(180deg, rgba(4,7,12,.5) 0%, rgba(4,7,12,0) 26%, rgba(4,7,12,0) 50%, rgba(4,7,12,.88) 100%); }
+  #storyCard .scText { position: absolute; left: 26px; right: 26px; bottom: 64px; }
+  #storyCard .scKick { font-size: 11px; letter-spacing: 3px; text-transform: uppercase; color: var(--acc, #ffd479); margin-bottom: 6px; }
+  #storyCard .scTitle { font-size: 28px; font-weight: 900; font-style: italic; color: #fff; line-height: 1.1; margin-bottom: 8px; text-shadow: 0 2px 20px #000; }
+  #storyCard .scLine { font-size: 13px; color: #d6e2f0; min-height: 40px; text-shadow: 0 1px 10px #000; }
+  #storyCard .scHint { margin-top: 10px; font-size: 10px; letter-spacing: 2px; color: #8fa2b6; }
+  #cg { position: fixed; inset: 0; z-index: 23; pointer-events: none; opacity: 0; transition: opacity .12s linear; }
+  #cg.on { opacity: 1; }
+  #cg .cgb { position: absolute; left: 0; right: 0; height: 65px; background: #05030a; transition: transform .2s ease; }
+  #cg .cgb.t { top: 0; transform: translateY(-100%); }
+  #cg.on .cgb.t { transform: none; }
+  #cg .cgb.b { bottom: 0; transform: translateY(100%); }
+  #cg.on .cgb.b { transform: none; }
+  #cg .lines { position: absolute; inset: 0; opacity: .55;
+    background: repeating-conic-gradient(from 0deg at 50% 55%, rgba(255,255,255,.13) 0deg 1.6deg, rgba(255,255,255,0) 1.6deg 6deg);
+    -webkit-mask-image: radial-gradient(circle at 50% 55%, transparent 20%, #000 62%);
+    mask-image: radial-gradient(circle at 50% 55%, transparent 20%, #000 62%); }
+  #cg .title { position: absolute; left: 0; right: 0; top: 56%; transform: translateY(-50%) skewX(-7deg) scale(1.06); text-align: center; transition: transform .22s cubic-bezier(.2,.9,.2,1); }
+  #cg.on .title { transform: translateY(-50%) skewX(-7deg) scale(1); }
+  #cgMain { display: block; font: bold clamp(28px, 7vw, 62px) Georgia, serif; letter-spacing: .06em; color: #fff7e6;
+    text-shadow: 0 0 26px var(--cgc, #ffb066), 0 0 60px var(--cgc, #ffb066), 0 4px 0 #00000088; }
+  #cgSub { display: block; margin-top: 6px; font: 10px/1.5 Verdana, sans-serif; letter-spacing: .4em; color: #ffd9a8; text-transform: uppercase; text-indent: .4em; }
+  #cg.big #cgMain { font-size: clamp(32px, 8.4vw, 74px); color: #fff; }
+  /* an ultimate's own move burns a little hotter than a pool technique; a god's
+     burns white at the core and turns the speed lines with it */
+  #cg.ult .lines { opacity: .7; }
+  #cg.ult #cgMain { text-shadow: 0 0 14px #fff, 0 0 40px var(--cgc, #ffb066), 0 0 90px var(--cgc, #ffb066), 0 4px 0 #00000088; }
+  #cg.god .cgb { height: 86px; }
+  #cg.god .lines { opacity: .85; animation: cgSpin 7s linear infinite; }
+  #cg.god #cgMain { font-size: clamp(34px, 8.8vw, 78px); color: #fff; text-shadow: 0 0 10px #fff, 0 0 34px #fff, 0 0 70px var(--cgc, #ffb066), 0 0 130px var(--cgc, #ffb066), 0 4px 0 #00000088; }
+  #cg.god #cgSub { color: #fff3d0; letter-spacing: .5em; }
+  @keyframes cgSpin { to { transform: rotate(360deg); } }
+
+  /* the evolution card and the ending are drawn by the game, styled here */
+  /* the veil comes up at once and only the lettering animates: on a slow phone
+     the announcement must never sit invisible behind a stalled animation */
+  .evoCard { position: fixed; inset: 0; z-index: 25; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; pointer-events: none;
+    background: radial-gradient(circle at 50% 48%, rgba(255,138,61,.20), rgba(8,4,16,.72) 52%, rgba(6,3,12,.92)); }
+  .evoCard.out { opacity: 0; transition: opacity .5s; }
+  /* the card itself lets touches through so the world stays visible behind it,
+     but its own button has to be tappable: the rebirth prompt is the only way on */
+  .evoCard button { pointer-events: auto; }
+  .evoCard span { font: 10px Verdana, sans-serif; letter-spacing: .5em; color: #ffb066; text-indent: .5em; animation: evoPop .4s ease both; }
+  .evoCard b { font: bold clamp(32px, 8.5vw, 64px) Georgia, serif; letter-spacing: .05em; text-align: center; color: #fff3d0;
+    text-shadow: 0 0 34px #ff8a3d, 0 4px 0 #00000055; animation: evoPop .5s .06s ease both; }
+  .evoCard i { font-style: normal; font-size: 11px; letter-spacing: .32em; text-transform: uppercase; color: #ffd9a8; animation: evoPop .5s .12s ease both; }
+  /* the last two changes get their own light: an ascension is some deeper gold,
+     a divine change is white-hot with a turning ring behind the name */
+  .evoCard.ultimate { background: radial-gradient(circle at 50% 48%, rgba(54,30,10,.62), rgba(14,7,20,.86) 50%, rgba(6,3,12,.95)); }
+  .evoCard.ultimate span { color: #ffd08a; }
+  /* dark, not white: the change happens in a burst of light behind the card, and
+     a pale veil on top of that swallowed the name entirely */
+  .evoCard.god { background: radial-gradient(circle at 50% 48%, rgba(52,28,8,.60), rgba(14,7,20,.88) 46%, rgba(4,2,8,.96)); }
+  /* rings, not a turning gradient: a full-screen conic repaint is far too
+     expensive for a phone's GPU, and this has to hold up on the worst handset */
+  .evoCard.god::before, .evoCard.god::after { content: ''; position: absolute; left: 50%; top: 47%; border-radius: 50%; pointer-events: none;
+    border: 1px solid rgba(255,236,190,.32); box-shadow: inset 0 0 70px rgba(255,214,150,.16), 0 0 50px rgba(255,214,150,.18);
+    animation: evoRing 22s linear infinite; will-change: transform; }
+  .evoCard.god::before { width: 461px; height: 461px; margin: -230px 0 0 -230px; }
+  .evoCard.god::after { width: 331px; height: 331px; margin: -165px 0 0 -165px;
+    border-style: dashed; border-color: rgba(255,246,220,.22); animation-duration: 15s; animation-direction: reverse; }
+  .evoCard.god span { color: #ffe9b0; }
+  .evoCard.god b { color: #fff6df; text-shadow: 0 2px 0 #000000aa, 0 0 18px #ffcf8a, 0 0 54px #ff9a48, 0 0 110px #ff7a30; }
+  .evoCard.god i { color: #fff3d0; }
+  .evoCard em { font-style: normal; margin-top: 6px; font: 10px/1.4 Verdana, sans-serif; letter-spacing: .4em; text-transform: uppercase; color: #ffe9b0;
+    padding: 5px 12px; border: 1px solid #ffcf8a66; border-radius: 2px; background: #00000044; animation: evoPop .5s .3s ease both; }
+  @keyframes evoRing { to { transform: rotate(360deg); } }
+  @keyframes evoPop { from { opacity: 0; transform: scale(1.05); } to { opacity: 1; transform: none; } }
+
+  #ending { position: fixed; inset: 0; z-index: 40; display: flex; align-items: center; justify-content: center; padding: 22px; overflow: auto;
+    background: radial-gradient(circle at 50% 18%, #5a2f9e, #07030c 72%); }
+  #ending.out { opacity: 0; transition: opacity .6s; }
+  .endCard { max-width: 620px; text-align: center; }
+  .endCard .kicker { font: 10px Verdana, sans-serif; letter-spacing: .5em; color: #ffb066; }
+  .endCard h1 { margin: 10px 0 16px; font: bold clamp(26px, 6vw, 48px) Georgia, serif; letter-spacing: .05em; color: #ffd9a8; text-shadow: 0 0 30px #ff5a1a88; }
+  .endCard p { margin: 10px 0; font-size: 14px; line-height: 1.7; color: #e8dbf2; }
+  .endCard p.mu { color: #b9a8c8; font-size: 12px; }
+  .endCard button { margin: 16px 0 10px; }
+  .endCredits { margin-top: 14px; padding-top: 14px; border-top: 1px solid #4a3568; font: 10px/1.8 Verdana, sans-serif; letter-spacing: .06em; color: #8d7ba0; }
+
+  #load { position: fixed; inset: 0; z-index: 30; background: #0c0716; display: flex; align-items: center; justify-content: center; font: 13px Verdana, sans-serif; letter-spacing: 3px; color: var(--mu); }
+  #load.gone { display: none; }
+  /* [BUILD 350] the honest number under the line: bytes arrived, in per cent */
+  #loadPct { position: fixed; z-index: 31; left: 0; right: 0; top: calc(50% + 22px);
+    text-align: center; pointer-events: none;
+    font: 10px/1.4 Verdana, sans-serif; letter-spacing: 3px; text-transform: uppercase;
+    color: #c6a888; opacity: .8; }
+  #loadPct[hidden] { display: none; }
+  /* the same line, moved onto the title while the world finishes behind it */
+  #worldLine { margin: 2px 0 0; font: 600 9px/1.35 "Trebuchet MS", Verdana, sans-serif;
+    letter-spacing: .22em; text-indent: .22em; text-transform: uppercase;
+    color: #c6a888; opacity: .85; text-shadow: 0 1px 2px #000; text-align: center; }
+  #worldLine[hidden] { display: none; }
+  /* the update card: same 16:9 stage as everything else, dark backdrop, one
+     primary action and one escape hatch */
+  #update { position: fixed; inset: 0; z-index: 72; display: none; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at 50% 40%, #1b1030f2, #06030bd9); padding: 22px; }
+  #update.on { display: flex; }
+  #update .upbox { width: min(520px, 92%); background: #170e28fa; border: 2px solid var(--ln); border-radius: 16px;
+    padding: 20px 22px; box-shadow: 0 24px 70px #000b; text-align: center; }
+  #update .upkick { font: bold 10px Verdana, sans-serif; letter-spacing: .22em; color: var(--drill); }
+  #update h2 { margin: 8px 0 6px; font: bold 20px Georgia, serif; color: var(--ac2); letter-spacing: .06em; }
+  #update p { margin: 0 0 14px; font: 12px/1.6 Verdana, sans-serif; color: var(--mu); }
+  #update .uprow { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+  /* the boot failure card: the plate again, and the only thing on screen */
+  #bootFail { position: fixed; inset: 0; z-index: 78; display: none; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at 50% 40%, #1b1030f7, #05030af7); padding: 20px; }
+  #bootFail.on { display: flex; }
+  #bootFail .bfbox { width: min(520px, 94%); background: #170e28fa; border: 2px solid var(--ln); border-radius: 16px;
+    padding: 20px; text-align: center; box-shadow: 0 24px 70px #000b; }
+  #bootFail .bfkick { font: bold 10px Verdana, sans-serif; letter-spacing: .22em; color: var(--drill); }
+  #bootFail h2 { margin: 8px 0 8px; font: bold 20px Georgia, serif; color: var(--ac2); letter-spacing: .05em; }
+  #bootFail #bfWhy { margin: 0 0 14px; font: calc(11px * min(var(--ui-read, 1), 1.4))/1.6 Verdana, sans-serif; color: var(--mu); }
+  #bootFail .bfnote { margin-top: 12px; font: 10px/1.5 Verdana, sans-serif; color: var(--mu); }
+
+  /* the keeper card: chapter one, then who you are, then what you carry.
+     [FIX] The card is a column with its own scroll area and a pinned footer,
+     not one tall box scrolling inside the page. The page sets touch-action:
+     none on the body (the canvas needs the drag), so a card taller than the
+     glass could not be dragged at all and the button was unreachable. Now the
+     button never scrolls away, the middle does, and a drag on the plate is
+     handled explicitly (see dragScroll in game.js) as well as natively. */
+  #hero { position: fixed; inset: 0; z-index: 71; display: none; align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at 50% 38%, #1b1030, #06030b); padding: 10px; overflow: hidden; }
+  #hero.on { display: flex; }
+  /* the poster behind the card is not a backdrop: it cannot show through the
+     plate at the top or the right of it, whatever the card's alpha does */
+  body.hero-open #title { visibility: hidden; }
+  #hero .hbox { position: relative; width: min(680px, 100%); max-height: 100%; min-height: 0;
+    display: flex; flex-direction: column; background: #170e28; border: 2px solid var(--ln);
+    border-radius: 16px; box-shadow: 0 24px 70px #000c; text-align: center; overflow: hidden; }
+  #hero .hscroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch; touch-action: pan-y; padding: 15px 18px 4px; }
+  #hero .hfoot { flex: 0 0 auto; padding: 9px 18px calc(11px + env(safe-area-inset-bottom, 0px));
+    border-top: 1px solid #ffcf8a1f; background: #170e28; }
+  #hero .hstep[hidden] { display: none; }
+  #hero .hkick { font: bold calc(10px * min(var(--ui-read, 1), 1.4)) Verdana, sans-serif; letter-spacing: .22em; color: var(--drill); }
+  #hero h2 { margin: 6px 0 5px; font: bold calc(21px * min(var(--ui-read, 1), 1.35)) Georgia, serif; color: var(--ac2); letter-spacing: .06em; line-height: 1.2; }
+  #hero .hlede { margin: 0 0 10px; font: calc(11px * min(var(--ui-read, 1), 1.4))/1.55 Verdana, sans-serif; color: var(--mu); }
+  #hero .hrow { margin: 8px 0 10px; }
+  #hero .hlabel { font: bold calc(9px * min(var(--ui-read, 1), 1.4)) Verdana, sans-serif; letter-spacing: .2em; color: #d3ac82; margin-bottom: 6px; }
+  #hero .hops { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  #hero .hops.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #hero .hops button { text-align: left; padding: 8px 10px; border-radius: 11px; border: 1px solid var(--ln);
+    background: linear-gradient(180deg, rgba(46,29,21,.96), rgba(16,10,8,.98)); color: #f6e5c9;
+    display: flex; flex-direction: column; gap: 3px; cursor: pointer; }
+  #hero .hops button b { font: bold calc(12px * min(var(--ui-read, 1), 1.35)) Georgia, serif; letter-spacing: .08em; }
+  #hero .hops button span { font: calc(10px * min(var(--ui-read, 1), 1.4))/1.45 Verdana, sans-serif; color: var(--mu); }
+  #hero .hops button.sel { border-color: #ffcf8a; box-shadow: 0 0 0 1px #ffcf8a inset, 0 6px 20px #0008; }
+  #hero .hops button.sel b { color: #ffe7bf; }
+  /* [BUILD 352] the calling step: a rail of painted cards. One card per calling,
+     scrolled by swipe or drag, the nearest one to the middle is the choice, and
+     the strip under it says what that choice is in plain words. */
+  #hero .hclasswrap { position: relative; }
+  /* [BUILD 357] every calling on one screen. The rail used to be one tall card
+     per swipe, so the card's own 4:5 plate filled the panel and the rest of the
+     callings sat off the right edge. It is a two-column grid now: plate on the
+     left, name, line and chips on the right, all ten visible at once. */
+  /* [BUILD 420] the ten callings size themselves from the screen, not from
+     fixed pixels: the cards shrink with the width AND the rail never grows
+     taller than the space the step has, so a short phone scrolls the grid
+     inside its own box instead of cutting the last card off. */
+  #hero .hclassrail { display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(clamp(140px, 42vw, 231px), 1fr));
+    gap: 8px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch; min-height: 0;
+    max-height: clamp(132px, 40vh, 420px); align-content: start;
+    padding: 2px 3px 6px 0; margin: 0; }
+  #hero .hclassrail::-webkit-scrollbar { height: 4px; }
+  #hero .hclassrail::-webkit-scrollbar-track { background: #1a140e; border-radius: 2px; }
+  #hero .hclassrail::-webkit-scrollbar-thumb { background: #6a5233; border-radius: 2px; }
+  #hero .hclasscard { -webkit-appearance: none; appearance: none; display: grid;
+    grid-template-columns: clamp(40px, 11.5vw, 54px) minmax(0, 1fr); align-items: stretch;
+    min-height: clamp(46px, 7.2vh, 60px);
+    position: relative; text-align: left; padding: 0; border-radius: 10px; overflow: hidden;
+    border: 1px solid #5a4630; background: linear-gradient(#181310, #0d0b09); color: inherit; cursor: pointer; }
+  #hero .hclasscard img { display: block; width: clamp(40px, 11.5vw, 54px); height: 100%;
+    min-height: clamp(40px, 6.2vh, 54px);
+    aspect-ratio: auto; object-fit: cover; object-position: 50% 18%; background: #0d0b09; }
+  #hero .hclasscard .hcbody { padding: 7px 9px 8px; min-width: 0; }
+  #hero .hclasscard .hcname { font-size: clamp(11.5px, 3vw, 15px); font-family: "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif; font-weight: 700;
+    letter-spacing: .08em; color: #f0d9b0; text-shadow: 0 2px 0 #0009, 0 0 20px rgba(255, 170, 90, .28); }
+  #hero .hclasscard .hcsig { color: #ffcf8a; margin-right: 7px; font-size: .82em; }
+  #hero .hclasscard .hcline { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+    overflow: hidden; margin-top: 3px;
+    font: clamp(8.8px, 2.3vw, 9.8px)/1.4 Verdana, sans-serif; color: #c8b49a; }
+  #hero .hclasscard .hcchips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  #hero .hclasscard .hcchip { font: bold calc(7.5px * min(var(--ui-read, 1), 1.4)) Verdana, sans-serif;
+    letter-spacing: .12em; padding: 2px 6px; border: 1px solid #6a5233; border-radius: 999px;
+    color: #e3c79b; background: #1a140e; }
+  #hero .hclasscard.sel { border-color: #ffcf8a;
+    box-shadow: 0 0 0 1px #ffcf8a inset, 0 10px 26px #000a, 0 0 26px rgba(255, 170, 90, .22); }
+  #hero .hclasscard.sel .hcname { color: #fff4de; }
+  #hero .hclasscard.sel::after { content: ""; position: absolute; inset: 0; pointer-events: none;
+    border-radius: 12px; background: linear-gradient(160deg, rgba(255, 205, 140, .12), transparent 44%); }
+  #hero .hcdot { display: flex; gap: 6px; justify-content: center; margin: 4px 0 8px; }
+  #hero .hcdot i { width: 6px; height: 6px; border-radius: 50%; background: #4b3b28; }
+  #hero .hcdot i.on { background: #ffcf8a; box-shadow: 0 0 8px #ffb066; }
+  #hero .hpick { border-top: 1px solid #3a2d1e; padding-top: 7px; min-height: 30px; }
+  #hero .hpick b { display: block; font: 700 calc(17px * min(var(--ui-read, 1), 1.25)) "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+    letter-spacing: .12em; color: #ffe7bf; }
+  #hero .hpick span { display: block; margin-top: 3px; font: calc(10.5px * min(var(--ui-read, 1), 1.35))/1.5 Verdana, sans-serif; color: #c8b49a; }
+  @media (max-width: 330px) {
+    /* only a very narrow phone drops to one column; the rail still scrolls */
+    #hero .hclassrail { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-height: 430px) {
+    /* a phone on its side: the rail is the part that scrolls, the step title
+       and the take button stay where they are */
+    #hero .hclassrail { max-height: clamp(104px, 34vh, 250px); }
+    #hero .hclasscard { min-height: 44px; }
+  }
+  /* the sex choice is letters, not boxes: two names cut large in the poster's
+     own serif, with a hairline when chosen */
+  #hero .hletters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 14px; margin: 0 0 6px; }
+  #hero .hletter { -webkit-appearance: none; appearance: none; display: flex; flex-direction: column; align-items: center;
+    gap: 3px; margin: 0; padding: 8px 4px 9px; border: 0; border-bottom: 1px solid #ffffff14; border-radius: 0;
+    background: none; box-shadow: none; color: #f6e5c9; cursor: pointer; touch-action: manipulation; }
+  #hero .hletter b { font: 700 calc(24px * min(var(--ui-read, 1), 1.3)) "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+    letter-spacing: .16em; text-transform: uppercase; color: #ffe9c6;
+    text-shadow: 0 2px 0 #0008, 0 0 18px rgba(255, 140, 60, .22); }
+  #hero .hletter span { font: calc(10px * min(var(--ui-read, 1), 1.4))/1.45 Verdana, sans-serif; color: var(--mu); }
+  #hero .hletter.sel { border-bottom-color: #ffcf8a; }
+  #hero .hletter.sel b { color: #fff5e0; text-shadow: 0 2px 0 #0008, 0 0 26px rgba(255, 170, 90, .7); }
+  #hero .hletter.sel span { color: #e9dcf4; }
+  #hero #heroGo { padding: 9px 26px; letter-spacing: 2px; }
+  #hero .hnote { margin: 8px 0 2px; font: 10px/1.45 Verdana, sans-serif; color: var(--mu); }
+  /* a landscape phone is about 360 px tall: fit the plate to it, drop the
+     footnote, and keep the button's real size */
+  @media (max-height: 470px) {
+    #hero { padding: 4px; }
+    #hero .hbox { width: min(760px, 100%); border-radius: 12px; }
+    #hero .hscroll { padding: 8px 14px 2px; }
+    #hero .hfoot { padding: 6px 14px calc(8px + env(safe-area-inset-bottom, 0px)); }
+    #hero .hkick { font-size: calc(9px * min(var(--ui-read, 1), 1.3)); }
+    #hero h2 { margin: 3px 0 3px; font-size: calc(17px * min(var(--ui-read, 1), 1.3)); }
+    #hero .hlede { margin-bottom: 5px; line-height: 1.42; }
+    #hero .hrow { margin: 5px 0 6px; }
+    #hero .hops button { padding: 6px 8px; }
+    #hero .hnote { display: none; }
+    #hero #heroGo { padding: 7px 24px; }
+  }
+
+  /* [STORY] one line of the story over the live world. Letters only: no plate,
+     no border, no card — the hatch is a scene, and this is the narrator. */
+  #wyldLine { position: fixed; left: 50%; bottom: calc(15% + env(safe-area-inset-bottom, 0px)); transform: translateX(-50%);
+    z-index: 15; max-width: 76%; text-align: center; pointer-events: none; opacity: 0;
+    transition: opacity .45s ease;
+    font: 600 calc(20px * min(var(--ui-read, 1), 1.45))/1.4 "Palatino Linotype", "Book Antiqua", Palatino, Georgia, serif;
+    letter-spacing: .05em; color: #ffe9c6;
+    text-shadow: 0 2px 0 #000a, 0 0 24px rgba(255, 130, 60, .45), 0 1px 12px #000; }
+  #wyldLine.on { opacity: 1; }
+  /* [BUILD 451] the one short caption. Its own small line under the words,
+     outside the box's layout so the box never moves, never a tap target. */
+  #wyldCap { position: absolute; top: 100%; left: 50%; transform: translateX(-50%); margin-top: 4px;
+    pointer-events: none; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    font: 500 calc(11px * min(var(--ui-read, 1), 1.45))/1.3 Verdana, sans-serif; letter-spacing: .06em;
+    color: var(--mu); text-shadow: 0 1px 0 #000c; opacity: 0; transition: opacity .35s ease; }
+  #wyldCap.on { opacity: .85; }
+  #update .upnote { margin-top: 12px; font: 10px/1.5 Verdana, sans-serif; color: var(--mu); letter-spacing: .04em; }
+
+  #toast { position: fixed; left: 50%; top: 21%; transform: translateX(-50%); background: #1b1230ee; border: 2px solid var(--ln); border-radius: 10px; padding: 9px 14px; font-size: 13px; opacity: 0; transition: opacity .25s; pointer-events: none; text-align: center; max-width: 86%; }
+  #toast.on { opacity: 1; }
+  /* [BUILD 347] the graphics-reset banner. Same plate as #toast, but its life
+     belongs to the recovery ladder and its text names the step and the reason,
+     so a photograph of it is actionable. It is hidden until a reset raises it. */
+  #ctxStep { position: fixed; left: 50%; top: 21%; transform: translateX(-50%); background: #1b1230ee; border: 2px solid var(--ln); border-radius: 10px; padding: 9px 14px; font-size: 13px; color: #f3e9d2; opacity: 0; transition: opacity .25s; pointer-events: none; text-align: center; max-width: 86%; z-index: 60; display: none; }
+  #ctxStep.on { opacity: 1; display: block; }
+  /* [QUESTS 334] the quest beat: a giver's line, in their voice, for a moment.
+     One fixed card, no mesh, no video, no work for the renderer. */
+  #qbeat { position: fixed; left: 50%; bottom: 9%; transform: translate(-50%, 10px); z-index: 48;
+    width: min(620px, 88%); background: #170f28f2; border: 2px solid var(--ln); border-radius: 12px;
+    padding: 12px 16px 11px; opacity: 0; pointer-events: none; transition: opacity .3s, transform .3s;
+    box-shadow: 0 10px 30px #00000066; }
+  #qbeat.on { opacity: 1; transform: translate(-50%, 0); }
+  #qbeat b { display: block; font: 700 10px Georgia, serif; letter-spacing: .18em; color: #ffd36a; margin-bottom: 5px; }
+  #qbeat span { display: block; font-size: calc(13px * min(var(--ui-read, 1), 1.9)); line-height: 1.5; color: #efe7ff; }
+  #qbeat i { display: block; margin-top: 7px; font: 700 9px Georgia, serif; letter-spacing: .16em; color: #9b8fc0; font-style: normal; }
+  /* ---------- the title screen ----------
+     One full-frame still of the nest with letters over it, and nothing else.
+     No panel, no card, no scroll box: the lede, the stat chips, the poster
+     strip and the name fields are gone, and every glow here fades to nothing
+     at its own edge, so nothing reads as a rectangle lying on the picture.
+     Sizes are stage pixels — the stage is always 1280x720 and game.js scales
+     it to the glass — so what is legible here is legible on a phone, where the
+     whole frame is about half size. The words sit right of centre, so the
+     keeper and her kin stay in view on the left of the frame. */
+  /* the title screen fills the WINDOW, not the 16:9 stage. A glass wider than
+     16:9 letterboxes the stage, and a bar down each side of the poster is the
+     seam this pass removes. The body is scaled by frameScale, so this layer is
+     grown by its inverse (--wyld-inv, set in layoutStage) and lands back at
+     100vw x 100vh. The words inside stay in stage pixels, so the approved
+     placement and size do not move. */
+  #title {
+    /* [SURF PASS] placed by placeTitleLayer() in game.js, in stage pixels,
+       measured onto the *visual* viewport on every relayout — this block is
+       only the fallback for the first frame before the module boots: it covers
+       the stage exactly, which is the window when the stage fills it. No
+       100vh here: on a phone that unit is the largest viewport (URL bar gone),
+       so a layer sized from it is a toolbar taller than the glass and centres
+       above the glass's centre — the band Jacob saw. */
+    inset: auto; left: 0; top: 0;
+    width: calc(100vw * var(--wyld-inv, 1));
+    height: calc(100vh * var(--wyld-inv, 1));
+    transform: none;
+    display: flex; flex-direction: row; align-items: center; justify-content: flex-end;
+    gap: 0; text-align: center; overflow: hidden;
+    padding:
+      calc(env(safe-area-inset-top, 0px) * var(--wyld-inv, 1))
+      calc(5% + env(safe-area-inset-right, 0px) * var(--wyld-inv, 1))
+      calc(env(safe-area-inset-bottom, 0px) * var(--wyld-inv, 1))
+      calc(env(safe-area-inset-left, 0px) * var(--wyld-inv, 1));
+    background: #0c0716;
+  }
+  /* the still, on its own layer, breathing by a few percent: the nest fire
+     flickers and the motes drift, and the words over it never move */
+  #titleScene {
+    position: absolute; inset: -3% 0; z-index: 0; pointer-events: none;
+    background: url('./art/title-still.jpg') center 44% / cover no-repeat;
+    animation: titleBreathe 34s ease-in-out infinite;
+  }
+  /* the wash and the vignette sit above the picture, so they darken the painting
+     and the moving version of it by exactly the same amount */
+  #titleScene::after { content: ''; position: absolute; inset: 0; z-index: 1;
+    background:
+      linear-gradient(rgba(8,3,14,.22) 0%, rgba(10,4,18,.04) 18%, rgba(9,4,16,.18) 58%, rgba(6,2,11,.60) 100%),
+      radial-gradient(ellipse at 46% 40%, transparent 42%, rgba(4,1,10,.46) 100%); }
+  /* the filmed standstill: the same scene with the keeper walking through it.
+     It sits over the painting and only fades in once it is playing, so a device
+     that cannot decode it, cannot hold the frame rate, or has asked for reduced
+     motion keeps the picture and the screen is never empty. object-fit cover
+     and the slight over-scale mean the frame fills any glass with no bars; the
+     nudge left keeps the keeper and her kin clear of the words. */
+  #titleScene video {
+    position: absolute; inset: 0; z-index: 0;
+    width: 100%; height: 100%; object-fit: cover; object-position: 50% 46%;
+    transform: scale(1.08) translateX(-4.5%);
+    opacity: 0; transition: opacity 1.6s ease; pointer-events: none;
+  }
+  #titleScene.clip video { opacity: 1; }
+  /* the loop is the motion now, so the slow swell of the still stops: nothing
+     drifts the framing while the shot is running */
+  #titleScene.clip { animation: none; }
+  #title.calm #titleScene video { display: none; }
+  @keyframes titleBreathe { 0%, 100% { transform: scale(1.02); } 50% { transform: scale(1.06) translateY(-.6%); } }
+  @media (prefers-reduced-motion: reduce) { #titleScene { animation: none; transform: scale(1.03); } }
+  /* a phone decodes the 800-wide still: 40 KB instead of 140 KB, and a third
+     of the memory, for a picture the glass cannot resolve any finer */
+  @media (max-width: 900px) {
+    #titleScene { background-image: url('./art/mobile/title-still.jpg'); }
+  }
+  /* [BUILD 349] portrait glass: the plate is a 16:9 painting, and covering a
+     tall window with it zoomed the keeper until the frame cut her off at the
+     edge. On a portrait window the picture now fits whole, and a blurred copy
+     of the same file fills the space above and below, so there are no black
+     bars and no crop. The words still sit over it, unchanged. */
+  @media (orientation: portrait) {
+    #titleScene {
+      background-image: url('./art/title-still.jpg');
+      background-size: contain; background-position: 50% 46%; background-repeat: no-repeat;
+    }
+    #titleScene video { object-fit: contain; object-position: 50% 46%; transform: none; }
+    #title::before {
+      content: ''; position: absolute; inset: -8%; z-index: 0; pointer-events: none;
+      background: url('./art/title-still.jpg') center / cover no-repeat;
+      filter: blur(30px) brightness(.5) saturate(1.08);
+    }
+    @media (max-width: 900px) {
+      #titleScene, #title::before { background-image: url('./art/mobile/title-still.jpg'); }
+    }
+  }
+  #titleInner {
+    position: relative; z-index: 2;
+    display: flex; flex-direction: column; align-items: center;
+    gap: 13px; width: 560px; max-width: 560px; padding: 0;
+    overflow: visible; max-height: none;
+  }
+  /* legibility and warmth, both edgeless: a soft veil under the words, and the
+     nest's own fire breathing behind them. Neither has a border to catch. */
+  #titleInner::before {
+    content: ''; position: absolute; inset: -9% -16%; z-index: -1; pointer-events: none;
+    background: radial-gradient(ellipse at 50% 48%, rgba(7,2,12,.52) 0%, rgba(7,2,12,.32) 42%, rgba(7,2,12,.11) 66%, transparent 82%);
+    filter: blur(22px);
+  }
+  #titleInner::after {
+    content: ''; position: absolute; left: 50%; top: 42%; width: 760px; height: 620px;
+    transform: translate(-50%, -50%); z-index: -2; pointer-events: none;
+    background: radial-gradient(ellipse at 50% 50%, rgba(255,146,60,.24), rgba(255,86,26,.08) 50%, transparent 76%);
+    filter: blur(30px); animation: titleBeam 12s ease-in-out infinite;
+  }
+  @keyframes titleBeam { 0%, 100% { opacity: .6; } 50% { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { #titleInner::after { animation: none; opacity: .8; } }
+  #titleSoundTap {
+    margin: 4px 0 0; font: 600 11px/1.3 "Trebuchet MS", Verdana, sans-serif;
+    letter-spacing: .34em; text-indent: .34em; text-transform: uppercase;
+    color: rgba(255,207,138,.78); opacity: .9; pointer-events: none;
+    text-shadow: 0 1px 2px #000;
+  }
+  #titleSoundTap[hidden] { display: none; }
+  #title .kicker {
+    margin: 0; font: 600 13px/1.3 "Trebuchet MS", Verdana, sans-serif;
+    letter-spacing: .52em; text-indent: .52em; text-transform: uppercase;
+    color: #ffcf8a; opacity: .85;
+    text-shadow: 0 0 16px rgba(255,130,60,.55), 0 1px 2px #000;
+  }
+  #wordmark { display: flex; flex-direction: column; align-items: center; gap: 2px; width: 100%; }
+  #title .ornament { display: block; width: 300px; height: auto; opacity: .92;
+    filter: drop-shadow(0 0 10px rgba(255,150,60,.5)); }
+  /* the wordmark: two lines of gold-leafed serif, engraved by a dark rim, lit
+     from above and sinking to ember at the bottom of the second line */
+  #title h1 {
+    margin: 0; display: flex; flex-direction: column; align-items: center;
+    font: 700 104px/.96 "Palatino Linotype", "Book Antiqua", Palatino, "Iowan Old Style", "Noto Serif", Georgia, serif;
+    letter-spacing: .11em; text-transform: uppercase;
+    background: linear-gradient(177deg, #fffaea 0%, #ffe6b8 26%, #f6ac52 52%, #c9601f 76%, #7d2f0b 100%);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+    -webkit-text-stroke: .9px rgba(56,20,4,.36);
+    filter: drop-shadow(0 3px 0 rgba(38,11,2,.75)) drop-shadow(0 10px 18px rgba(0,0,0,.5)) drop-shadow(0 0 40px rgba(255,120,40,.42));
+  }
+  #title h1 span { display: block; text-indent: .11em; }
+  #title h2 {
+    margin: 4px 0 0; font: 600 15px/1.2 "Trebuchet MS", Verdana, sans-serif;
+    letter-spacing: .58em; text-indent: .58em; text-transform: uppercase; color: #ffd9ad;
+    text-shadow: 0 0 20px rgba(255,140,60,.6), 0 1px 2px #000;
+  }
+  #titleRule { display: block; width: 390px; height: auto; opacity: .9;
+    filter: drop-shadow(0 0 9px rgba(255,150,60,.45)); }
+  /* the two ways in: plain letters, no button, no border, no fill. Hover and
+     press only change the light on them and add a hairline underneath. */
+  #title .row { display: flex; flex-direction: column; align-items: center; gap: 10px; margin-top: 16px; }
+  #title .row button {
+    position: relative; display: inline-block; margin: 0; padding: 6px 4px 12px;
+    border: 0; border-radius: 0; background: none; box-shadow: none; outline: none;
+    -webkit-appearance: none; appearance: none;
+    font: 600 56px/1.06 "Palatino Linotype", "Book Antiqua", Palatino, "Iowan Old Style", "Noto Serif", Georgia, serif;
+    letter-spacing: .2em; text-indent: .2em; text-transform: uppercase; color: #ffe9c6;
+    text-shadow: 0 2px 0 rgba(36,11,2,.85), 0 0 24px rgba(255,140,60,.62), 0 0 56px rgba(200,80,25,.4);
+    transition: color .18s ease, text-shadow .18s ease, transform .18s ease;
+    -webkit-tap-highlight-color: transparent; touch-action: manipulation; cursor: pointer;
+  }
+  #title .row button::after {
+    content: ''; position: absolute; left: 50%; bottom: 2px; width: 0; height: 1px;
+    transform: translateX(-50%);
+    background: linear-gradient(90deg, transparent, #ffd9a8 22%, #ffe7bf 50%, #ffd9a8 78%, transparent);
+    transition: width .22s ease;
+  }
+  #title .row button:hover, #title .row button:focus-visible {
+    color: #fffaf0; transform: translateY(-2px); outline: none;
+    text-shadow: 0 2px 0 rgba(36,11,2,.85), 0 0 32px rgba(255,170,90,.95), 0 0 74px rgba(255,90,30,.6);
+  }
+  #title .row button:hover::after, #title .row button:focus-visible::after { width: 74%; }
+  #title .row button:active { transform: translateY(0) scale(.985); color: #fff; }
+  #title .row button[disabled] { opacity: .45; }
+  /* the egg grid and the name fields still exist for game.js to write into,
+     but the title screen is letters only now: nothing in them paints */
+  #title #eggs, #title #eggHint, #title #nameRow, #title #nameClass { display: none !important; }
+  /* ---- the scene breathes ------------------------------------------------
+     Nothing here moves the camera or the picture's framing: smoke drifts up out
+     of the treeline, heat wavers over the lava face, the kin's embers pulse
+     against her and the ground, sparks rise, and the whole still swells by two
+     percent over half a minute. Every loop is longer than the last, so they
+     never re-sync into a visible beat. The layers sit paused and invisible
+     until titleLifeStart() runs at the end of the boot, and a title that cannot
+     hold a decent frame rate settles back to the still. */
+  #titleLife { position: absolute; inset: 0; z-index: 1; overflow: hidden; pointer-events: none;
+    opacity: 0; transition: opacity 1.4s ease; }
+  #titleLife.on { opacity: 1; }
+  #titleLife i { position: absolute; display: block; border-radius: 50%; animation-play-state: paused; }
+  #titleLife.on i { animation-play-state: running; }
+  #titleLife .smoke { width: 52%; height: 64%; left: 2%; bottom: 2%; opacity: 0;
+    background: radial-gradient(ellipse at 50% 62%, rgba(255,198,152,.17), rgba(186,158,198,.07) 46%, transparent 74%);
+    animation: wyldSmokeA 47s linear infinite; }
+  #titleLife .smoke.s2 { width: 44%; height: 56%; left: 34%; bottom: -6%; opacity: 0;
+    background: radial-gradient(ellipse at 50% 62%, rgba(255,172,126,.13), rgba(150,142,184,.05) 48%, transparent 76%);
+    animation: wyldSmokeB 61s linear infinite; animation-delay: -23s; }
+  @keyframes wyldSmokeA {
+    0% { transform: translate3d(-3%, 10%, 0) scale(.9); opacity: 0; }
+    16% { opacity: .8; }
+    68% { opacity: .5; }
+    100% { transform: translate3d(9%, -36%, 0) scale(1.24); opacity: 0; }
+  }
+  @keyframes wyldSmokeB {
+    0% { transform: translate3d(4%, 12%, 0) scale(1.05); opacity: 0; }
+    22% { opacity: .62; }
+    74% { opacity: .38; }
+    100% { transform: translate3d(-7%, -30%, 0) scale(1.3); opacity: 0; }
+  }
+  #titleLife .heat { left: 24%; top: -8%; width: 32%; height: 46%; opacity: .4;
+    background: radial-gradient(ellipse at 50% 58%, rgba(255,142,64,.22), rgba(255,88,28,.07) 50%, transparent 76%);
+    animation: wyldHeat 13s ease-in-out infinite; }
+  @keyframes wyldHeat {
+    0%, 100% { transform: scaleY(1) translateY(0); opacity: .30; }
+    50% { transform: scaleY(1.09) translateY(-2.5%); opacity: .58; }
+  }
+  #titleLife .fire { left: 10%; bottom: 0; width: 48%; height: 50%; opacity: .45;
+    background: radial-gradient(ellipse at 50% 62%, rgba(255,138,48,.34), rgba(255,80,20,.12) 46%, transparent 74%);
+    animation: wyldFire 6.5s ease-in-out infinite; }
+  @keyframes wyldFire {
+    0% { opacity: .34; transform: scale(1) translateY(0); }
+    9% { opacity: .58; transform: scale(1.04) translateY(-.4%); }
+    17% { opacity: .42; transform: scale(1.01); }
+    28% { opacity: .66; transform: scale(1.06) translateY(-.7%); }
+    41% { opacity: .40; transform: scale(.99); }
+    56% { opacity: .62; transform: scale(1.05); }
+    70% { opacity: .44; transform: scale(1); }
+    84% { opacity: .60; transform: scale(1.04); }
+    100% { opacity: .34; transform: scale(1) translateY(0); }
+  }
+  #titleLife .spark { width: 3px; height: 3px; left: 30%; bottom: 20%; opacity: 0;
+    background: #ffc07a; box-shadow: 0 0 10px 2px rgba(255,120,40,.7);
+    animation: wyldSpark 9s linear infinite; }
+  #titleLife .spark.k2 { left: 36%; bottom: 14%; width: 2px; height: 2px; animation-duration: 11.5s; animation-delay: -3.4s; }
+  #titleLife .spark.k3 { left: 43%; bottom: 24%; width: 4px; height: 4px; animation-duration: 13s; animation-delay: -7.1s; }
+  #titleLife .spark.k4 { left: 26%; bottom: 8%; width: 2px; height: 2px; animation-duration: 10s; animation-delay: -5.2s; }
+  #titleLife .spark.k5 { left: 49%; bottom: 16%; width: 3px; height: 3px; animation-duration: 12.5s; animation-delay: -1.8s; }
+  #titleLife .spark.k6 { left: 20%; bottom: 26%; width: 2px; height: 2px; animation-duration: 14s; animation-delay: -9.6s; }
+  @keyframes wyldSpark {
+    0% { transform: translate3d(0, 0, 0) scale(.5); opacity: 0; }
+    14% { opacity: .95; }
+    64% { opacity: .5; }
+    100% { transform: translate3d(16px, -270px, 0) scale(1.15); opacity: 0; }
+  }
+  /* a phone that cannot hold the loop keeps the picture and loses the motion */
+  #title.calm #titleScene,
+  #title.calm #titleInner::after,
+  #title.calm #titleLife i { animation: none !important; }
+  #title.calm #titleLife .spark { display: none; }
+  @media (prefers-reduced-motion: reduce) {
+    #title #titleScene, #title #titleInner::after, #titleLife i { animation: none !important; }
+    #titleLife .spark { display: none; }
+  }
+  #embers { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 1; }
+  #embers i { position: absolute; bottom: -14px; width: 4px; height: 4px; border-radius: 50%; background: #ffb066; box-shadow: 0 0 10px #ff7a2a; opacity: 0; animation: emberRise linear infinite; }
+  @keyframes emberRise { 0% { transform: translateY(0) scale(.7); opacity: 0; } 14% { opacity: .7; } 100% { transform: translateY(-778px) scale(1.2); opacity: 0; } }
+  /* the station dock: a button you cannot use from here is dimmed, not hidden */
+  #acts button.off { opacity: .45; filter: grayscale(.5); }
+  #acts button.off::after { content: ' ·'; color: #ff9a70; }
+  /* ---------- the kin card and resource shelf ---------- */
+  #kinCard { min-width: 176px; background: linear-gradient(#211537e6, #100a1cd9); border: 1px solid #3d2c5c; border-radius: 12px; padding: 8px 10px 9px; box-shadow: 0 8px 22px #0009, inset 0 1px 0 #ffffff12; }
+  .kc-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .kc-top b { font: bold 14px Georgia, serif; letter-spacing: .4px; color: var(--ink); }
+  .kc-top span { font-size: 9px; letter-spacing: 1.3px; color: var(--mu); white-space: nowrap; }
+  .kc-bar { position: relative; height: 6px; border-radius: 5px; background: #241833; border: 1px solid #3a2a56; overflow: hidden; margin-top: 6px; }
+  .kc-bar i { display: block; height: 100%; width: 100%; transition: width .25s ease; }
+  .kc-bar.energy i { background: linear-gradient(90deg, #ff9a45, #ffd36a); }
+  .kc-bar.xp i { background: linear-gradient(90deg, #6db8ff, #c9a8ff); }
+  .kc-bar.life i { background: linear-gradient(90deg, #8a6ad0, #ffb066); }
+  .kc-lbl { display: flex; justify-content: space-between; font-size: 9px; letter-spacing: 1.1px; color: var(--mu); margin-top: 3px; }
+  .kc-lbl b { color: var(--ink); }
+  .kc-chips { display: flex; gap: 5px; margin-top: 7px; font-size: 9px; letter-spacing: 1px; color: var(--mu); }
+  .kc-chips span { border: 1px solid #3a2a56; border-radius: 999px; padding: 2px 6px; }
+  .kc-chips .b { color: var(--bond); border-color: #5c3450; }
+  .kc-chips .d { color: var(--drill); border-color: #2f4a63; }
+  .kc-chips .e { color: var(--ac2); border-color: #6a4a2a; }
+  #kinCard.spent { border-color: #7d3a3a; box-shadow: 0 8px 22px #0009, inset 0 0 0 1px #ff5a3a22; }
+
+  #topRight { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; }
+  #resBar { display: flex; gap: 5px; align-items: center; flex-wrap: wrap; justify-content: flex-end; font-size: 10px; letter-spacing: 1px; color: var(--mu); }
+  #resBar > span { background: #150d24b8; border: 1px solid #33254d; border-radius: 999px; padding: 3px 8px; white-space: nowrap; }
+  #resBar b { color: var(--ac2); font-weight: 700; }
+  #btnQuality { font-size: 9px; letter-spacing: 1.2px; padding: 4px 9px; border-radius: 999px; background: #150d24b8; border: 1px solid #33254d; color: var(--mu); }
+
+  /* ---------- the action dock ---------- */
+  #acts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; width: 196px; }
+  #acts button { font-size: 12px; letter-spacing: 1px; padding: 10px 6px; border-radius: 11px; }
+
+  /* ---------- battle: whose turn it is ---------- */
+  #bTurn { display: inline-block; margin-left: 8px; font-size: 10px; letter-spacing: 1.4px; padding: 2px 8px; border-radius: 999px; border: 1px solid #3a2a56; color: var(--ac2); }
+  #bMoves button:disabled { opacity: .4; transform: translateY(1px); }
+
+  /* the region card: full screen, quick, and gone before it can annoy anyone */
+  #zoneLoad { position: fixed; inset: 0; z-index: 44; display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 50% 45%, #16101f 0%, #07040c 70%); opacity: 0; pointer-events: none;
+    transition: opacity .22s linear; }
+  #zoneLoad.on { opacity: 1; }
+  #zoneLoad .zlbox { text-align: center; width: min(560px, 84vw); }
+  #zoneLoad small { display: block; font: 10px/1 Verdana, sans-serif; letter-spacing: .55em; color: #ffb066; text-indent: .55em; margin-bottom: 12px; }
+  #zoneLoad b { display: block; font: bold clamp(26px, 7vw, 46px) Georgia, serif; letter-spacing: .06em; color: #fff3d8;
+    text-shadow: 0 0 26px #ff8a3d88, 0 3px 0 #00000066; }
+  #zoneLoad i { display: block; margin-top: 10px; font-style: normal; font-size: 11px; line-height: 1.6; letter-spacing: .14em; color: #c9b6d8; }
+  #zoneLoad .zlbar { margin: 18px auto 0; width: min(260px, 60%); height: 2px; background: #2a1d3a; overflow: hidden; }
+  #zoneLoad .zlbar span { display: block; height: 100%; width: 38%; background: linear-gradient(90deg, #ff8a3d, #ffd9a8);
+    animation: zlSweep .9s ease-in-out infinite; }
+  @keyframes zlSweep { 0% { transform: translateX(-100%); } 100% { transform: translateX(360%); } }
+  /* the top-tier techniques read as top-tier on the bar as well */
+  #bMoves button.up { border-color: #ffc27a; box-shadow: 0 0 14px rgba(255,196,122,.45), inset 0 0 12px rgba(255,196,122,.18); }
+  #bMoves button.godly { color: #fff6df; border-color: #ffe1a8; animation: godGlow 2.4s ease-in-out infinite; }
+  @keyframes godGlow { 0%, 100% { box-shadow: 0 0 12px rgba(255,214,150,.4), inset 0 0 10px rgba(255,214,150,.16); } 50% { box-shadow: 0 0 22px rgba(255,236,200,.75), inset 0 0 16px rgba(255,236,200,.3); } }
+  #panel button:disabled, #panelBody button:disabled { opacity: .45; }
+  #myBarWrap, #foeBarWrap { display: flex; align-items: center; gap: 8px; }
+
+  @media (max-width: 540px) {
+    #kinCard { min-width: 148px; padding: 6px 8px 7px; }
+    .kc-top b { font-size: 12px; } .kc-top span { font-size: 8px; }
+    #resBar { top: 84px; font-size: 9px; gap: 4px; }
+    #acts { width: 152px; gap: 6px; right: calc(12px + env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); }
+    #acts button { font-size: 11px; padding: 9px 4px; }
+    #stick { left: calc(12px + env(safe-area-inset-left, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: 112px; height: 112px; }
+    #stickKnob { width: 46px; height: 46px; margin: -23px 0 0 -23px; }
+    #where { font-size: 13px; } #hint { display: none; }
+  }
+/* [PERF] the title backdrop at phone size: the 800-wide variant, 40 KB instead
+   of 140 KB and a third of the decode memory — the poster fills the screen and
+   the phone cannot resolve the extra detail anyway */
+@media (max-width: 900px) {
+  .title {
+    background-image: url('./art/mobile/title-still.jpg');
+  }
+}
+
+  /* [POLISH] The instrument sits OVER the HUD, so it gets
+     its own plate: a dark translucent panel with real line height instead of
+     thin text loose on the picture. Both are anchored below the top bar, which
+     is where the joystick (bottom left) and the skill column (bottom right) can
+     never reach, and it respects the notch on a phone. */
+  #perfHud { position: fixed; top: 58px; left: 10px; z-index: 9997;
+    padding: 8px 11px; border-radius: 10px; background: #08050fc4;
+    border: 1px solid #ffffff1f; color: #d6e6ff;
+    font: 11px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace;
+    white-space: pre; letter-spacing: .01em; pointer-events: none;
+    max-width: min(340px, 54vw); box-shadow: 0 8px 24px #000a;
+    backdrop-filter: blur(3px); -webkit-backdrop-filter: blur(3px); }
+  #sysOff { position: fixed; top: 58px; left: 50%; transform: translateX(-50%);
+    z-index: 9998; padding: 5px 11px; border-radius: 9px; background: #100a1ccc;
+    border: 1px solid #ffffff1a; color: #e8caa2;
+    font: 11px/1.4 ui-monospace, monospace; letter-spacing: .02em;
+    pointer-events: none; max-width: min(92vw, 420px); text-align: center;
+    box-shadow: 0 6px 18px #0009; }
+  @media (max-width: 900px) {
+    #perfHud { top: calc(env(safe-area-inset-top, 0px) + 54px);
+      left: calc(env(safe-area-inset-left, 0px) + 8px);
+      font-size: 9.5px; line-height: 1.4; padding: 6px 8px; max-width: 46vw; }
+    #sysOff { top: calc(env(safe-area-inset-top, 0px) + 54px);
+      font-size: 10px; padding: 4px 9px; max-width: 88vw; }
+  }
+  @media (max-height: 460px) {
+    #perfHud { font-size: 9px; max-width: 42vw; padding: 5px 7px; }
+    #sysOff { font-size: 9.5px; }
+  }
+  /* [POLISH] the boot failure card on a 360 px screen: it was a 520 px card with
+     20 px of padding, so on the narrowest phone the reason text wrapped under
+     the edge and the card was taller than the viewport. */
+  @media (max-width: 400px) {
+    #bootFail { padding: 12px; }
+    #bootFail .bfbox { width: 100%; padding: 14px 13px; border-radius: 13px; max-height: 88vh; overflow: auto; }
+    #bootFail h2 { font-size: 17px; margin: 6px 0; }
+    #bootFail #bfWhy { font-size: 11px; line-height: 1.55; word-break: break-word; }
+    #bootFail .bfnote { font-size: 9.5px; }
+  }
+</style>
+<style id="artpass">
+/* ---- art direction pass ------------------------------------------------
+   Taken from the three Living Wyld tier references: near-black warm panels,
+   one gold hairline, a soft inner bevel, molten orange on the choice that
+   matters and cool steel on the defensive one. Purple is gone from every
+   surface the eye lands on, and the cinematic warmth the grade creates is
+   carried through into the interface instead of fighting it. */
+:root{
+  --ink:#f8ecd8; --mu:#c3a487; --ac:#ffcf7a; --ac2:#ffe7bf;
+  --ln:rgba(216,163,76,.55); --gold:#d8a34c; --goldLt:#ffe2a8;
+}
+#where{ color:var(--goldLt); letter-spacing:.24em;
+  text-shadow:0 0 20px rgba(255,150,70,.50), 0 2px 4px #000; }
+#where small{ color:#d9b58e; letter-spacing:.22em; }
+#where::after{ content:''; display:block; width:66px; height:2px; margin:7px 0 0;
+  background:linear-gradient(90deg, var(--gold), rgba(216,163,76,0)); }
+#objective{ color:#e9cba4; }
+
+#kinCard{ background:linear-gradient(180deg, rgba(34,20,15,.88), rgba(12,8,7,.94));
+  border:1px solid var(--ln); border-radius:5px;
+  box-shadow:0 12px 30px #000a, inset 0 0 0 1px rgba(255,226,168,.12),
+             inset 0 0 34px rgba(255,128,48,.07); }
+.kc-top b{ color:var(--goldLt); letter-spacing:.06em; }
+.kc-top span{ color:#d3ac82; letter-spacing:.16em; }
+.kc-bar{ height:9px; border-radius:2px; background:#150e0c;
+  border:1px solid rgba(216,163,76,.42); box-shadow:inset 0 1px 3px #000c; }
+.kc-bar i{ position:relative; box-shadow:0 0 12px rgba(255,170,80,.55); }
+/* the segmented meter from the reference HUD */
+.kc-bar i::after{ content:''; position:absolute; inset:0;
+  background-image:repeating-linear-gradient(90deg, rgba(0,0,0,.42) 0 1px, transparent 1px 10px); }
+.kc-lbl{ color:#d3ac82; letter-spacing:.18em; }
+.kc-lbl b{ color:#ffe7bf; }
+.kc-chips span{ border-color:rgba(216,163,76,.35); color:#e6c9a2; }
+#resBar span{ color:#d9b58e; } #resBar b{ color:#ffe0a8; }
+
+#acts button, #bMoves button, #panel button, #yard button{
+  border-radius:999px; border:1px solid var(--ln);
+  background:linear-gradient(180deg, rgba(46,29,21,.96), rgba(16,10,8,.98));
+  color:#f6e5c9; letter-spacing:.12em;
+  box-shadow:0 4px 14px #0009, inset 0 1px 0 rgba(255,228,176,.22);
+  text-shadow:0 1px 2px #000a; }
+#acts button.warm, #bMoves button.warm, #panel button.warm, #yard button.warm{
+  background:linear-gradient(180deg,#ffb15f,#c25a1d); border-color:var(--goldLt);
+  color:#2b1305; text-shadow:none;
+  box-shadow:0 4px 16px rgba(255,120,40,.35), inset 0 1px 0 rgba(255,240,200,.55); }
+#bMoves button.cool{
+  background:linear-gradient(180deg,#4f8fa8,#22505f); border-color:#a8dced;
+  color:#eafaff; text-shadow:none;
+  box-shadow:0 4px 16px rgba(60,170,200,.28), inset 0 1px 0 rgba(230,250,255,.45); }
+#bMoves button:disabled{ filter:grayscale(.4) brightness(.75); }
+
+#battle{ background:linear-gradient(180deg, rgba(26,14,11,.90), rgba(7,4,4,.98));
+  border-top:1px solid var(--ln);
+  box-shadow:0 -20px 46px rgba(0,0,0,.6), inset 0 1px 0 rgba(255,226,168,.12); }
+#bTop .bar{ height:11px; border-radius:2px; background:#140d0b;
+  border:1px solid rgba(216,163,76,.45); box-shadow:inset 0 1px 3px #000b; overflow:hidden; }
+#bTop .bar i{ box-shadow:0 0 12px rgba(255,190,110,.6); }
+#foeBar i{ background:linear-gradient(90deg,#8ed08a,#e6ffb0); }
+#myBar i{ background:linear-gradient(90deg,#ff9a45,#ffd873); }
+#bDist{ color:#e7c8a0; letter-spacing:.16em; }
+#bLog{ color:#f0dcc0; }
+
+#panel{ background:linear-gradient(180deg, rgba(28,17,13,.97), rgba(10,6,5,.99));
+  border:1px solid var(--ln); border-radius:6px;
+  box-shadow:0 34px 90px #000c, inset 0 0 0 1px rgba(255,226,168,.12),
+             inset 0 0 46px rgba(255,120,50,.06); }
+#panel h2{ color:var(--goldLt); letter-spacing:.14em;
+  text-shadow:0 2px 0 #0008, 0 0 22px rgba(255,150,70,.35); }
+#panel .row{ border-bottom:1px solid rgba(216,163,76,.16); }
+#panel .row b{ color:#ffe9c6; }
+#panel .mu{ color:var(--mu); }
+
+#stickBase{ border:1px solid rgba(216,163,76,.5);
+  box-shadow:0 0 0 6px rgba(216,163,76,.06), inset 0 0 30px rgba(255,140,60,.14); }
+#stickKnob{ background:radial-gradient(circle at 38% 34%, #ffe6b8, #ff8a33 62%, #7a2f0c);
+  box-shadow:0 0 24px rgba(255,140,60,.65), inset 0 -4px 10px rgba(0,0,0,.35); }
+#stickLabel{ color:#d9b58e; letter-spacing:.24em; }
+.fxnum{ font-family:Georgia, serif; font-weight:700;
+  text-shadow:0 0 18px rgba(255,140,40,.8), 0 3px 0 #000; }
+
+/* the circular chart from the reference HUD, under the crest on the left so it
+   never fights the kin card for the same corner */
+#minimap{ position:absolute; left:calc(16px + env(safe-area-inset-left, 0px));
+  top:calc(104px + env(safe-area-inset-top, 0px)); width:100px; height:100px; border-radius:50%;
+  background:radial-gradient(circle at 50% 44%, rgba(32,19,14,.92), rgba(7,4,3,.97));
+  border:1px solid rgba(216,163,76,.62); overflow:hidden;
+  box-shadow:0 10px 26px #000a, inset 0 0 24px rgba(255,140,60,.13),
+             0 0 0 4px rgba(216,163,76,.07); }
+#mmCanvas{ width:100%; height:100%; display:block; }
+#mmZone{ position:absolute; left:0; right:0; bottom:5px; text-align:center;
+  font:9px/1 Verdana, sans-serif; letter-spacing:.15em; color:#e8caa2;
+  text-shadow:0 1px 3px #000, 0 0 10px #000; }
+@media (max-width: 540px){ #minimap{ width:78px; height:78px; top:calc(88px + env(safe-area-inset-top, 0px)); } }
+/* the day/night cycle, at a glance: the sun or the moon rides a ring under the
+   compass, so the hour and how much light is left are one small object */
+#skyDial{ position:absolute; left:calc(16px + env(safe-area-inset-left, 0px));
+  top:calc(214px + env(safe-area-inset-top, 0px)); display:flex; align-items:center; gap:7px;
+  padding:5px 9px 5px 6px; border-radius:999px;
+  background:linear-gradient(180deg, rgba(26,15,11,.86), rgba(9,5,4,.92));
+  border:1px solid rgba(216,163,76,.5); color:#e8caa2;
+  font:9px/1 Verdana, sans-serif; letter-spacing:.14em;
+  box-shadow:0 6px 16px #000a, inset 0 0 14px rgba(255,140,60,.10); text-shadow:0 1px 3px #000;
+  /* it is a readout, not a control: it must never eat a touch meant for the stick */
+  pointer-events:none; }
+#skyRing{ position:relative; width:22px; height:22px; border-radius:50%; flex:0 0 auto;
+  border:1px solid rgba(216,163,76,.42);
+  background:radial-gradient(circle at 50% 42%, rgba(255,170,90,.14), rgba(6,4,3,.9)); }
+#skyOrb{ position:absolute; left:50%; top:50%; width:7px; height:7px; border-radius:50%;
+  transform:translate(-50%,-50%); background:#ffcf8a; box-shadow:0 0 7px rgba(255,170,80,.85); }
+#skyOrb.night{ background:#bcd0f2; box-shadow:0 0 7px rgba(150,180,240,.8); }
+@media (max-width: 540px){ #skyDial{ top:calc(174px + env(safe-area-inset-top, 0px)); } }
+
+/* the duel bars: a round portrait on each side, the way the battle reference
+   puts a face to each health bar */
+#bTop{ display:flex; align-items:center; gap:12px; }
+#bTop .bside{ display:flex; align-items:center; gap:9px; flex:1 1 0; min-width:0; }
+#bTop .bside.right{ justify-content:flex-end; }
+#bTop .binfo{ flex:1 1 auto; min-width:0; }
+.por{ width:46px; height:46px; flex:0 0 auto; border-radius:50%;
+  background:radial-gradient(circle at 38% 30%, var(--el, #ffb066), #1a0f0b 74%);
+  border:2px solid rgba(216,163,76,.72); position:relative;
+  box-shadow:0 0 16px rgba(255,140,60,.35), inset 0 0 12px rgba(0,0,0,.55); }
+.por::after{ content:attr(data-k); position:absolute; left:50%; bottom:-14px; transform:translateX(-50%);
+  font:8px/1 Verdana, sans-serif; letter-spacing:.14em; color:#d9b58e; white-space:nowrap; }
+@media (max-width: 540px){ .por{ width:38px; height:38px; } }
+/* ---- hand-painted plates for the six raiseable kin lines ---- */
+.por{ background-size:cover; background-position:50% 30%; background-repeat:no-repeat; }
+.dexThumb{ width:36px; height:46px; object-fit:cover; border-radius:7px; border:1px solid #6b4c30;
+  margin-right:9px; flex:none; box-shadow:0 2px 8px #0008; }
+.dexThumb.dim{ filter:grayscale(.8) brightness(.65); }
+/* ---- per-kin portraits: canvas-drawn by game/kin-portrait.js ---- */
+.dexPor{ width:44px; height:44px; object-fit:cover; border-radius:50%; border:1px solid #6b4c30;
+  margin-right:9px; flex:none; box-shadow:0 2px 8px #0008; }
+.dexPor.dim{ filter:grayscale(.8) brightness(.7); }
+.studyPlate{ width:100%; max-width:220px; border-radius:10px; border:1px solid #6b4c30;
+  display:block; margin:2px 0 9px; box-shadow:0 8px 22px #000a; }
+.eggArt{ display:block; width:100%; height:94px; object-fit:cover; object-position:50% 26%;
+  border-radius:9px; margin-bottom:8px; border:1px solid #4a3560; box-shadow:inset 0 0 22px #0009; }
+.evoArt{ display:block; width:148px; height:198px; object-fit:cover; border-radius:10px;
+  margin:7px auto 3px; border:1px solid rgba(255,179,90,.55); box-shadow:0 10px 30px #000a; }
+
+  /* ================= the reference frame's composition ==================
+     The high-tier frame is built from four corners and nothing in the middle:
+     a portrait medallion at the top left with the place named beside it, the
+     wordmark on a plaque at the top centre, a circular compass at the top
+     right, and the thumb controls at the bottom. Everything the game needs
+     that the frame does not have — the kin's bars, the coin shelf — is stacked
+     down the left as small plates, so the world keeps the whole centre of the
+     screen. That is the difference between a HUD laid over the game and a HUD
+     arranged around it.
+
+     All of it is stage px inside the 720-tall box, so the four corners land in
+     the same place on every device; the phone legibility multipliers
+     (--ui-read) are carried on every text row so nothing shrank back. */
+  #top { top: 12px; left: calc(16px + env(safe-area-inset-left, 0px)); right: auto; display: block; }
+  /* #where used to be a nowrap line of text; the crest stack must wrap its
+     objective instead of running off the left edge */
+  #where { display: flex; align-items: center; gap: 11px; white-space: normal; }
+  #tamerCrest { position: relative; flex: 0 0 auto; width: 46px; height: 46px; border-radius: 50%;
+    border: 2px solid rgba(216,163,76,.74);
+    background: radial-gradient(circle at 38% 30%, #ffdba8, #8a4a1c 56%, #1d0f08 100%);
+    box-shadow: 0 0 0 3px rgba(216,163,76,.12), 0 0 20px rgba(255,140,60,.34),
+                inset 0 0 14px rgba(0,0,0,.62); }
+  #tamerCrest::before { content: ''; position: absolute; inset: 4px; border-radius: 50%;
+    border: 1px solid rgba(255,226,168,.30); }
+  #tamerCrest::after { content: attr(data-k); position: absolute; left: 50%; bottom: -14px;
+    transform: translateX(-50%); white-space: nowrap;
+    font: 7px/1 Verdana, sans-serif; letter-spacing: .2em; color: #e2c39a; text-shadow: 0 1px 3px #000; }
+  #where .crestTxt { display: flex; flex-direction: column; min-width: 0; }
+  #where .crestZone { font: bold 15px Georgia, serif; letter-spacing: .14em; color: #ffe6bf;
+    text-shadow: 0 2px 7px #000, 0 0 16px rgba(255,150,70,.28); }
+  #where small#zoneName { display: block; margin-top: 1px; text-transform: uppercase;
+    font: 9px Verdana, sans-serif; font-size: calc(9px * min(var(--ui-read, 1), 1.75));
+    letter-spacing: .24em; color: #d9b58e; text-shadow: 0 1px 4px #000; }
+  #objective { margin-top: 4px; max-width: calc(238px * min(var(--ui-read, 1), 1.5));
+    font-size: calc(10px * min(var(--ui-read, 1), 1.7)); line-height: 1.42; letter-spacing: .07em;
+    color: #f0d3a6; text-shadow: 0 1px 4px #000; }
+
+  /* the wordmark, on a plaque at the top centre, the way the frame does it */
+  #plaque { position: absolute; left: 50%; top: 12px; transform: translateX(-50%);
+    display: flex; align-items: center; gap: 12px; pointer-events: none; }
+  /* a locked kin's name and HP bar are information, the plaque is decoration:
+     while the lock is on, the plaque goes so the two cannot draw through each
+     other on a short window where both are shown */
+  body.locking #plaque { display: none; }
+  #plaque::before, #plaque::after { content: ''; width: 62px; height: 1px; }
+  #plaque::before { background: linear-gradient(90deg, transparent, rgba(216,163,76,.9)); }
+  #plaque::after { background: linear-gradient(90deg, rgba(216,163,76,.9), transparent); }
+  #plaque span { font: bold 15px Georgia, serif; letter-spacing: .3em; padding-left: .3em;
+    color: #ffe9c8; text-shadow: 0 2px 9px #000, 0 0 18px rgba(255,150,70,.32); }
+
+  /* the compass moves to the top right corner, where the frame puts it, and the
+     day dial hangs under it */
+  #minimap { left: auto; right: calc(16px + env(safe-area-inset-right, 0px)); top: 12px;
+    width: 104px; height: 104px; }
+  #skyDial { left: auto; right: calc(16px + env(safe-area-inset-right, 0px)); top: 126px; }
+  @media (max-height: 560px) {
+    #minimap { top: 10px; right: calc(12px + env(safe-area-inset-right, 0px)); width: 84px; height: 84px; }
+    #skyDial { top: 102px; right: calc(12px + env(safe-area-inset-right, 0px)); }
+  }
+
+  /* the left column: the kin's plate, then the coin shelf, both narrow and
+     quiet so the crest keeps the eye */
+  #kinCard { position: absolute; left: calc(16px + env(safe-area-inset-left, 0px)); top: 96px;
+    width: 206px; min-width: 0; padding: 9px 11px 10px;
+    background: linear-gradient(180deg, rgba(34,20,14,.90), rgba(9,5,4,.94));
+    border: 1px solid rgba(216,163,76,.42); border-radius: 4px;
+    box-shadow: 0 10px 26px #000a, inset 0 1px 0 rgba(255,228,176,.10),
+                inset 0 0 26px rgba(255,120,50,.05); }
+  #kinCard .kc-top b { font: bold 13px Georgia, serif; color: #ffe9c6; letter-spacing: .04em; }
+  #kinCard .kc-top span { font-size: 8px; letter-spacing: .16em; color: #c8a781; }
+  #kinCard .kc-bar { height: 4px; border-radius: 1px; margin-top: 5px;
+    background: #150e0b; border: 1px solid rgba(216,163,76,.34); box-shadow: inset 0 1px 2px #000b; }
+  #kinCard .kc-bar.energy i { background: linear-gradient(90deg, #7fd08a, #d8f0a0); }
+  #kinCard .kc-bar.xp i { background: linear-gradient(90deg, #5a9fd8, #b8d8ff); }
+  #kinCard .kc-bar.life i { background: linear-gradient(90deg, #b07a3a, #ffcf8a); }
+  #kinCard .kc-lbl { font-size: 8px; letter-spacing: .16em; color: #c8a781; margin-top: 2px; }
+  #kinCard .kc-lbl b { color: #ffe4bd; }
+  #kinCard .kc-chips { gap: 6px; margin-top: 6px; font-size: 8px; letter-spacing: .14em; color: #cbb08e; }
+  #kinCard .kc-chips span { padding: 0; border: 0; }
+  #kinCard .kc-chips .b { color: #ff9ad0; } #kinCard .kc-chips .d { color: #8ec8ff; } #kinCard .kc-chips .e { color: #ffb066; }
+  #kinCard .kc-chips #chipJoy { color: #ffd36a; } #kinCard .kc-chips #chipDisc { color: #b9c8e8; }
+  #resBar { position: absolute; left: calc(16px + env(safe-area-inset-left, 0px)); top: 214px;
+    width: 206px; display: flex; align-items: center; gap: 9px; flex-wrap: wrap;
+    font: 8px/1.6 Verdana, sans-serif; letter-spacing: .16em; color: #c8a781; text-shadow: 0 1px 3px #000; }
+  #resBar b { color: #ffe4bd; }
+  #resBar #btnQuality { margin-left: auto; font-size: 8px; letter-spacing: .12em; padding: 3px 7px; border-radius: 3px; }
+
+  /* the frame says nothing in the middle of the screen, so the keyboard crib
+     becomes one thin line at the very bottom and disappears in the hand */
+  #hint { bottom: 6px; max-width: 62%; line-height: 1.35; color: #a89a86; opacity: .72;
+    font-size: calc(9px * min(var(--ui-read, 1), 1.35)); }
+  @media (max-height: 560px) { #hint { display: none; } #plaque { display: none; } }
+
+  /* the action column: two tight rows of small plates instead of eight wide
+     bars, so the bottom right is furniture and not a second interface */
+  #acts { width: 194px; gap: 5px; }
+  #acts button { font-size: calc(10px * var(--ui-text, 1)); letter-spacing: .1em; padding: 8px 6px; }
+
+  /* ==================================================================== HUD
+     The reference frame's interface is jewellers' work: a gold-ringed portrait,
+     hairline gauges with tick marks, a banner wordmark, and almost no panel
+     behind anything. This pass replaces the plum round-rects with that language,
+     and folds the two biggest offenders — the kin card and the pouch — into one
+     line each, opening on a tap. */
+  #top { top: calc(5px + env(safe-area-inset-top, 0px)); left: calc(9px + env(safe-area-inset-left, 0px)); right: auto; }
+  #where { align-items: center; gap: 9px; }
+  #tamerCrest { width: 64px; height: 64px; border-radius: 50%; flex: none;
+    background: radial-gradient(circle at 34% 26%, #7a5734, #2b1a10 72%);
+    box-shadow: 0 0 0 2px #c9a15a, 0 0 0 5px #1b120bcc, 0 0 0 6px #8a6a3a, 0 7px 18px #000b, inset 0 0 14px #0009; }
+  .crestZone { display: block; font: 700 8px/1 Verdana, sans-serif; letter-spacing: .28em; color: #e0b98d; text-transform: uppercase; }
+  #zoneName { display: block; margin-top: 4px; font: 700 18px/1.1 Georgia, serif; letter-spacing: .06em; color: #ffe9bd;
+    text-shadow: 0 2px 7px #000, 0 0 22px #c9a15a44; }
+  #objective { margin-top: 5px; font: 9px/1.3 Verdana, sans-serif; letter-spacing: .16em; color: #f0d3a8; }
+
+  /* the kin card: no plate, a gold hairline down its left edge */
+  #kinCard { position: relative; margin: 10px 0 0 22px; width: 252px; min-width: 0; padding: 2px 10px 3px 10px;
+    background: linear-gradient(90deg, #0b0710d9, #0b071000 94%); border: 0; border-left: 1px solid #c9a15a80;
+    border-radius: 0; box-shadow: none; }
+  #kinCard.spent { box-shadow: none; }
+  #kinCard .kc-top { display: flex; align-items: baseline; gap: 7px; padding-bottom: 3px; }
+  #kinCard .kc-top b { font: 700 14px/1.1 Georgia, serif; letter-spacing: .05em; color: #fbeed2; }
+  #kinCard .kc-top span { font: 8px/1 Verdana, sans-serif; letter-spacing: .2em; color: #cba881; }
+  .kcMore { margin-left: auto; background: none; border: 0; color: #d9b58e; font: 10px/1 Verdana, sans-serif;
+    padding: 2px 4px; cursor: pointer; }
+  #kinCard.compact #kcMore { display: none; }
+  #kinCard .kc-bar { position: relative; height: 5px; margin-top: 4px; border-radius: 0; background: #170f14;
+    border: 1px solid #8a6a3a; overflow: hidden; }
+  #kinCard .kc-bar i { display: block; height: 100%; border-radius: 0; }
+  #kinCard .kc-bar.energy i { background: linear-gradient(90deg, #2f8f74, #77d6a5); }
+  #kinCard .kc-bar.xp i { background: linear-gradient(90deg, #a8792f, #f0cd7a); }
+  #kinCard .kc-bar.life i { background: linear-gradient(90deg, #8a3b3b, #e08a6a); }
+  #kinCard .kc-bar::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+    background: repeating-linear-gradient(90deg, #0000 0 9px, #00000066 9px 10px); }
+  #kinCard .kc-lbl { display: flex; justify-content: space-between; margin-top: 2px;
+    font: 7.5px/1 Verdana, sans-serif; letter-spacing: .22em; color: #c2a184; }
+  #kinCard .kc-lbl b { color: #f1dcb4; letter-spacing: .1em; }
+  #kinCard .kc-chips { display: flex; gap: 8px; margin-top: 6px; font: 7.5px/1 Verdana, sans-serif;
+    letter-spacing: .16em; color: #c9a15a; }
+  #kinCard .kc-chips span { background: none; border: 0; padding: 0; }
+  #kinCard.compact #kcMore { display: none; }
+
+  /* the wordmark: a banner with gold ends, as in the frame */
+  #plaque { left: 50%; top: calc(6px + env(safe-area-inset-top, 0px)); transform: translateX(-50%);
+    padding: 7px 30px 6px; min-width: 220px; background: linear-gradient(180deg, #4a1622ee, #2a0e15f2);
+    border-top: 1px solid #c9a15a; border-bottom: 1px solid #c9a15a;
+    box-shadow: 0 6px 18px #0009, inset 0 0 24px #00000066; }
+  #plaque::before, #plaque::after { content: ''; position: absolute; top: -4px; bottom: -4px; width: 9px;
+    background: linear-gradient(180deg, #e6c78f, #8a6a3a); }
+  #plaque::before { left: -9px; } #plaque::after { right: -9px; }
+  #plaque span { font: 700 15px/1 Georgia, serif; letter-spacing: .22em; color: #ffeec8; text-shadow: 0 2px 6px #000; }
+
+  /* minimap: a gold ring, and the zone label sits inside the ring's foot */
+  #minimap { box-shadow: 0 0 0 2px #c9a15a, 0 0 0 4px #1b120bcc, 0 6px 18px #000a; }
+  #mmZone { position: absolute; left: 0; right: 0; bottom: 6px; text-align: center;
+    font: 700 7px/1 Verdana, sans-serif; letter-spacing: .16em; color: #ffeec8; text-shadow: 0 1px 3px #000; }
+
+  /* the pouch: a 30 px button with a drop panel, instead of four chips always up */
+  #hudMenu { position: absolute; left: calc(14px + env(safe-area-inset-left, 0px));
+    bottom: calc(174px + env(safe-area-inset-bottom, 0px)); display: flex; flex-direction: column;
+    align-items: flex-start; gap: 6px; transform: scale(var(--ui-inv, 1)); transform-origin: bottom left; }
+  #hudMenuBtn { width: 30px; height: 30px; padding: 0; border-radius: 50%; font-size: 13px; line-height: 1;
+    /* the hamburger is a single glyph; name the symbol fonts first so a phone whose body font lacks it still draws it */
+    font-family: "Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols 2", "DejaVu Sans", sans-serif;
+    background: #150d24e0; border: 1px solid #8a6a3a; color: #e9cf9e; box-shadow: 0 4px 12px #000a; }
+  #hudMenu.open #hudMenuBtn { border-color: #ffcf8a; color: #ffeec8; }
+  #resBar { display: none; flex-direction: column; align-items: flex-start; gap: 4px; padding: 7px 8px;
+    background: #0f0a16f2; border: 1px solid #8a6a3a; border-radius: 9px; box-shadow: 0 10px 26px #000b; }
+  #hudMenu.open #resBar { display: flex; }
+  #resBar > span { background: none; border: 0; padding: 0; font: 9px/1.2 Verdana, sans-serif;
+    letter-spacing: .16em; color: #cbb096; white-space: nowrap; }
+  #resBar b { color: #ffe3b4; }
+  #resBar #btnQuality { margin: 2px 0 0; font-size: 8px; letter-spacing: .14em; padding: 4px 8px;
+    border-radius: 5px; border: 1px solid #4a3568; background: #1a1030; color: #e9cf9e; }
+
+  /* ---- the top-left block may not run under the banner ------------------- */
+  #where { max-width: 190px; overflow: hidden; }
+  .crestTxt { min-width: 0; max-width: 118px; }
+  .crestZone { font-size: 7px; letter-spacing: .24em; }
+  #zoneName { font-size: 15px; letter-spacing: .04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #objective { font-size: 8px; letter-spacing: .12em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #plaque { padding: 6px 26px 5px; }
+  #plaque span { font-size: 14px; letter-spacing: .2em; }
+
+  /* ---- the kin card keeps its chevron: it is the way back open ----------- */
+  #kinCard.compact #kinMore { display: block; }
+  #kinCard .kc-top span { max-width: 108px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+
+  /* ---- the minimap label sits inside the ring --------------------------- */
+  #mmZone { bottom: 13px; font-size: 6px; letter-spacing: .1em; }
+  #minimap { overflow: hidden; }
+
+  /* ---- the yard card: same gold language, a third of the weight ---------- */
+  #yard { background: linear-gradient(180deg, #1a0f14f0, #0b0710f2); border: 1px solid #8a6a3a;
+    border-radius: 4px; padding: 7px 16px 9px; box-shadow: 0 10px 26px #000b; }
+  #yardTitle { font: 700 11px/1 Georgia, serif; letter-spacing: .3em; color: #ffe3b4; }
+  #yardInfo { font: 8px/1.5 Verdana, sans-serif; letter-spacing: .12em; color: #cbb096; margin: 4px 0 7px; }
+  #yard #btnStrike { padding: 7px 22px; font-size: 11px; letter-spacing: .22em; border-radius: 4px;
+    background: linear-gradient(180deg, #e8b06a, #b8712f); border: 1px solid #ffd9a0; color: #2a1206; }
+
+  /* ---- the action column: furniture, not a second interface -------------- */
+  #acts { width: 186px; gap: 4px; }
+  #acts button { padding: 7px 5px; font-size: calc(9.5px * var(--ui-text, 1)); letter-spacing: .12em;
+    background: #0d09139c; border: 1px solid #6b5233; border-radius: 4px; color: #e7cfae; }
+  #acts button:active { background: #2a1a10; }
+
+  /* ---- the pouch button reads as a small leather tab --------------------- */
+  #hudMenuBtn { width: 26px; height: 26px; font-size: 11px; background: #120b18d9; border-color: #6b5233; }
+  #resBar > span { font-size: 8.5px; }
+
+  /* ---- the top-left column is a label and a plate, not a paragraph ------- */
+  #tamerCrest { width: 56px; height: 56px; }
+  #where { max-width: 232px; }
+  .crestTxt { max-width: 162px; }
+  .crestZone { font-size: 7px; letter-spacing: .22em; }
+  #zoneName { font-size: 13.5px; }
+  #objective { font-size: 7.5px; }
+  #kinCard .kc-top b { font-size: 13px; }
+  #kinCard .kc-top span { font-size: 7px; max-width: 104px; letter-spacing: .14em; }
+
+  /* the earlier cascade styles this through #where, so the override has to
+     carry the same weight or it silently loses */
+  #where .crestZone { font: 700 7px/1 Verdana, sans-serif; letter-spacing: .22em; color: #e0b98d; }
+  #where { max-width: 268px; }
+  .crestTxt { max-width: 196px; }
+  #objective { font-size: 7px; letter-spacing: .1em; }
+  #kinCard .kc-top span { max-width: 118px; }
+
+  /* the banner is only as wide as its words: the earlier rule stretched it
+     across the stage, which is why it sat on top of the zone name */
+  #plaque { left: 50%; right: auto; width: max-content; max-width: 46%; text-align: center; }
+
+  /* the pouch panel used to be pinned by its own rules; inside the menu it
+     follows the button, so those are neutralised */
+  #resBar { top: auto !important; right: auto !important; left: auto !important; position: static !important; }
+  body.battling #resBar { display: none !important; }
+
+  /* ===== the lower third, taken back =====================================
+     There were three permanent clusters down here: a pouch button, a 128 px
+     thumbstick under it, and eight action chips in the opposite corner. Between
+     them they owned the whole bottom of the world. Now the stick is two thirds
+     of its old size in the corner it belongs in, and everything else — the
+     shelf, the quality switch, the eight actions — lives behind ONE gold button
+     that opens a full menu. Nothing is lost; the field gets its view back. */
+  #stick { width: 96px; height: 96px;
+    left: calc(14px + env(safe-area-inset-left, 0px));
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px)); }
+  #stickKnob { width: 40px; height: 40px; margin: -20px 0 0 -20px; }
+  #stickBase::before { inset: 11px; }
+  #stickLabel { font-size: 7px; letter-spacing: .16em; }
+  #hint { bottom: 70px; }
+
+  #hudMenu { left: calc(14px + env(safe-area-inset-left, 0px)); right: auto;
+    bottom: calc(120px + env(safe-area-inset-bottom, 0px)); gap: 0; }
+  #hudMenuBtn { width: 46px; height: 46px; font-size: 18px; line-height: 1; padding: 0;
+    border-radius: 50%; border: 1px solid #c9a15a; color: #ffe3b4;
+    background: radial-gradient(circle at 38% 30%, #3a2a1a, #120b18 72%);
+    box-shadow: 0 0 0 2px #1b120bcc, 0 0 18px #ff8a3d33, 0 6px 16px #000a; }
+  #hudMenu.open #hudMenuBtn { border-color: #ffd9a0; color: #fff3d8; }
+
+  /* the full menu the button opens */
+  #menuPanel { position: absolute; inset: 0; z-index: 16; display: none;
+    align-items: center; justify-content: center;
+    background: radial-gradient(ellipse at 50% 46%, #1b1030d9, #06030be8); }
+  #menuPanel.on { display: flex; }
+  #menuPanel .mpCard { width: min(560px, 90%); max-height: 92%; overflow: auto;
+    background: linear-gradient(180deg, rgba(28,17,13,.98), rgba(10,6,5,.99));
+    border: 1px solid #c9a15a; border-radius: 10px; padding: 13px 16px 15px;
+    box-shadow: 0 30px 80px #000c, inset 0 0 0 1px #ffe2a81f, inset 0 0 46px #ff7a3210; }
+  #menuPanel .mpHead { display: flex; align-items: center; justify-content: space-between;
+    border-bottom: 1px solid #c9a15a55; padding-bottom: 8px; margin-bottom: 10px; }
+  #menuPanel .mpHead b { font: 700 16px/1 Georgia, serif; letter-spacing: .2em; color: #ffe3b4; }
+  #menuPanelClose { padding: 5px 12px; font-size: 11px; letter-spacing: .12em; border-radius: 6px;
+    background: #150d24e0; border: 1px solid #8a6a3a; color: #e9cf9e; }
+  /* the shelf and the dock are laid out in here instead of pinned to corners */
+  #menuPanel #resBar { display: flex; flex-direction: row; flex-wrap: wrap; gap: 6px;
+    padding: 0 0 11px; background: none; border: 0; box-shadow: none; }
+  #menuPanel #resBar > span { font-size: 10px; letter-spacing: .14em; padding: 4px 9px;
+    border: 1px solid #6b5233; border-radius: 999px; background: #120b18b0; color: #cbb096; }
+  #menuPanel #resBar #btnQuality { margin: 0; font-size: 9px; padding: 5px 10px; }
+  #menuPanel #acts { position: static; width: auto; transform: none;
+    display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 7px; }
+  #menuPanel #acts button { padding: 11px 6px; font-size: calc(11px * var(--ui-text, 1));
+    letter-spacing: .1em; }
+  /* [CARD] the memory card and its corner pill: the same plate and palette as
+     the panels, never a debug box pasted in. The pill is pointer-events:none
+     and sits above everything, so saying "Saved" cannot stop a frame. */
+  #memoryCard { position: fixed; inset: 0; z-index: 26; display: none; align-items: center;
+    justify-content: center; background: #05030bd0; padding: 12px; }
+  #memoryCard.on { display: flex; }
+  #memoryCard .mcCard { width: min(620px, 96%); max-height: 94%; overflow: auto;
+    overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 13px 13px 9px;
+    background: linear-gradient(180deg, #1a1026f8, #0b0713fd); border: 1px solid #6b4a2a;
+    border-radius: 14px; box-shadow: 0 22px 60px #000c; color: #e8d8bd; }
+  #memoryCard .mcHead { display: flex; align-items: center; gap: 10px; justify-content: space-between;
+    border-bottom: 1px solid #6b4a2a80; padding-bottom: 8px; margin-bottom: 10px; }
+  #memoryCard .mcHead b { font: 700 15px/1 Georgia, serif; letter-spacing: .24em; color: #ffe3b4; }
+  #memoryCard #mcWhere { font: 9px/1.4 Verdana, sans-serif; letter-spacing: .16em; color: #b9a08a; }
+  #memoryCard .mcRow { padding: 9px 10px; margin-bottom: 8px; border: 1px solid #4a3222;
+    border-radius: 10px; background: #120b1ccc; }
+  #memoryCard .mcRow.blank { opacity: .72; }
+  #memoryCard .mcName { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  #memoryCard .mcName b { font: 700 13px/1 Georgia, serif; letter-spacing: .16em; color: #ffd9a0; }
+  #memoryCard .mcName span { font: 9px/1.4 Verdana, sans-serif; letter-spacing: .12em; color: #a08a72; }
+  #memoryCard .mcMetaLine { font: 10px/1.5 Verdana, sans-serif; letter-spacing: .05em; color: #cbb6a0; margin-top: 2px; }
+  #memoryCard .mcActs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  #memoryCard .mcActs button { padding: 8px 13px; font: 10px/1 Verdana, sans-serif; letter-spacing: .12em;
+    border-radius: 7px; border: 1px solid #7a5a33; background: #1d1327; color: #ffe6c0; }
+  #memoryCard .mcActs button:disabled { opacity: .35; }
+  #memoryCard .mcFoot { font: 9px/1.6 Verdana, sans-serif; letter-spacing: .05em; color: #9c8770; padding: 2px 2px 0; }
+  #memoryCard #mcClose { padding: 6px 12px; font-size: 11px; letter-spacing: .12em; }
+  .memory-pip { position: fixed; z-index: 27; right: calc(12px + env(safe-area-inset-right, 0px));
+    bottom: calc(12px + env(safe-area-inset-bottom, 0px)); padding: 6px 11px; border-radius: 9px;
+    border: 1px solid #7a5a33; background: #140c1ff2; color: #ffe0ae; pointer-events: none;
+    font: 10px/1 Verdana, sans-serif; letter-spacing: .14em; opacity: 0; transform: translateY(4px);
+    transition: opacity .22s ease, transform .22s ease; }
+  .memory-pip.on { opacity: 1; transform: none; }
+  #menuPanel .mpFoot { margin-top: 11px; font: 9px/1.7 Verdana, sans-serif;
+    letter-spacing: .08em; color: #a58e74; text-align: center; }
+  body.battling #hudMenu, body.battling #menuPanel { display: none !important; }
+
+  /* the map is the one readout worth a real size: at 100 px a yard and the road
+     beside it could not both be on it */
+  #minimap { width: 138px; height: 138px; }
+  #mmZone { font-size: 7px; letter-spacing: .12em; bottom: 8px; }
+
+  @media (max-width: 540px) {
+    #minimap { width: 116px; height: 116px; }
+    #stick { width: 88px; height: 88px; }
+    #stickKnob { width: 36px; height: 36px; margin: -18px 0 0 -18px; }
+    #hudMenuBtn { width: 42px; height: 42px; font-size: 16px; }
+    #hudMenu { bottom: calc(110px + env(safe-area-inset-bottom, 0px)); }
+    #menuPanel #acts { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  }
+  @media (max-height: 430px) {
+    #stick { width: 84px; height: 84px; }
+    #hudMenu { bottom: calc(104px + env(safe-area-inset-bottom, 0px)); }
+    #hint { display: none; }
+  }
+  body.battling #stick { width: 84px; height: 84px; }
+</style>
+<style>
+/* Nyx plates: the card is the painting, letterboxed (object-fit: contain) so a
+   creature is never cropped out of its own card, with a scrim under the copy. */
+.dexCard { position: relative; margin: 7px 0; border-radius: 10px; overflow: hidden;
+  background: #120d1f; border: 1px solid #3d2c5c; aspect-ratio: 16 / 9; }
+.dexCardImg { display: block; width: 100%; height: 100%; object-fit: contain; background: #0b0814; }
+.dexCardScrim { position: absolute; inset: auto 0 0 0; height: 58%;
+  background: linear-gradient(180deg, #0000, #0a0714ee 72%); pointer-events: none; }
+.dexCard.unknown .dexCardScrim { height: 100%; background: linear-gradient(180deg, #0a071433, #0a0714a0 72%); }
+.dexCardFoot { position: absolute; inset: auto 0 0 0; display: flex; align-items: center; gap: 7px;
+  padding: 6px 9px 7px; }
+.dexCardFoot b { font-family: Georgia, serif; font-size: 13px; color: #ffe9c6; letter-spacing: .04em;
+  text-shadow: 0 1px 3px #000c; }
+.regionCard { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: contain;
+  border-radius: 10px; margin: 4px 0 8px; background: #0b0814; border: 1px solid #3d2c5c; }
+/* Two columns wherever two cards fit, so sixteen 16:9 cards stop making a
+   ~1450px ribbon; the panel takes the overflow and scrolls vertically. The
+   heading spans the full grid width. */
+#panelBody[data-panel="dex"] { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr));
+  gap: 8px; grid-auto-rows: max-content; align-content: start; padding-right: 4px; }
+#panelBody[data-panel="dex"] > h2 { grid-column: 1 / -1; margin-bottom: 0; }
+.dexPicCount { font: 600 12px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .1em; color: #b9a8cf; margin-left: 10px; text-transform: uppercase; }
+#panelBody[data-panel="dex"] .dexCard { margin: 0; }
+@media (max-width: 560px) { .dexCardFoot b { font-size: 12px; } }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="ui">
+  <!-- the technique cut-in: letterbox, speed lines, the move's name -->
+  <div id="cg">
+    <div class="cgb t"></div>
+    <div class="cgb b"></div>
+    <div class="lines"></div>
+    <div class="title"><span id="cgMain"></span><span id="cgSub"></span></div>
+  </div>
+  <div id="minimap" aria-hidden="true">
+    <canvas id="mmCanvas" width="200" height="200"></canvas>
+    <span id="mmZone">CENTRAL CITY</span>
+  </div>
+  <div id="skyDial" aria-hidden="true">
+    <div id="skyRing"><i id="skyOrb"></i></div>
+    <span id="skyTime">DAY 08:20</span>
+  </div>
+  <div id="top">
+    <div id="where">
+      <div id="tamerCrest" data-k="KEEPER"></div>
+      <div class="crestTxt">
+        <span class="crestZone">The Hollow</span>
+        <small id="zoneName">CENTRAL CITY</small>
+        <div id="objective">◆ Hatch a kin</div>
+      </div>
+    </div>
+  </div>
+  <div id="plaque" aria-hidden="true"><span>Living Wyld</span></div>
+  <div id="kinCard" class="compact">
+      <div class="kc-top"><b id="kinName">Emberling</b><span id="kinStage">HATCHLING · LV 3</span><button id="kinMore" class="kcMore" aria-label="More kin detail">▾</button></div>
+      <div class="kc-bar energy"><i id="energyFill"></i></div>
+      <div class="kc-lbl"><span>ENERGY</span><b id="energyText">20/20</b><em id="restHint"></em></div>
+      <div id="kcMore">
+        <div class="kc-bar xp"><i id="xpFill"></i></div>
+        <div class="kc-lbl"><span>EXPERIENCE</span><b id="xpText">0/72</b></div>
+        <div class="kc-bar life"><i id="lifeFill"></i></div>
+        <div class="kc-lbl"><span>LIFESPAN</span><b id="lifeText">8h 0m</b></div>
+        <div class="kc-chips"><span class="b" id="chipBond">BOND 30</span><span class="d" id="chipDrill">DRILL 0</span><span id="chipCare">CARE 0</span><span class="e" id="chipElem">MOSS</span><span id="chipJoy">JOY 55</span><span id="chipDisc">DISC 35</span></div>
+      </div>
+    </div>
+<button id="panelLauncher" aria-label="Open panels" aria-haspopup="menu" aria-expanded="false">▦</button>
+<div id="regionCard" aria-hidden="true"><div class="rcFrame">
+  <img id="regionCardImg" alt="" decoding="async">
+  <div class="rcName" id="regionCardName">CENTRAL CITY<span>region</span></div>
+</div></div>
+<div id="panelSheet"  role="menu" aria-hidden="true"><b class="psHead">PANELS</b><div id="panelSheetList"></div></div>
+    <div id="hudMenu">
+      <button id="hudMenuBtn" class="ghost" aria-label="Open the menu">☰</button>
+    </div>
+    <div id="menuPanel" aria-hidden="true">
+      <div class="mpCard">
+        <div class="mpHead"><b>MENU</b><button id="menuPanelClose" class="ghost" aria-label="Close the menu">Close</button></div>
+        <div id="resBar">
+          <span>COINS <b id="resCoins">0</b></span>
+          <span>MEAT <b id="resMeat">6</b></span>
+          <span>EMBER <b id="resEmber">3</b></span>
+          <button id="btnQuality" class="ghost">Graphics · High</button>
+        </div>
+        <div id="acts">
+          <button id="btnRaise" class="ghost">Raise</button>
+          <button id="btnDex" class="ghost">Dex</button>
+          <button id="btnInventory" class="ghost">Inventory</button>
+          <button id="btnEquip" class="ghost">Equipment</button>
+          <button id="btnFuse" class="ghost">Fuse</button>
+          <button id="btnStudy" class="ghost">Study</button>
+          <button id="btnJournal" class="ghost">Journal</button>
+          <button id="btnDash" class="ghost">Dash</button>
+          <button id="btnSave" class="ghost">Save</button>
+          <button id="btnMenu" class="ghost">Menu</button>
+        </div>
+        <div class="mpFoot">Walk with the thumb · SHIFT dash · SPACE strike, talk or hit<br>R raise · E dex · F fuse · B study · J journal · V evolve</div>
+      </div>
+    </div>
+  <div id="hint">Joystick or WASD walks · the camera settles in behind you · SHIFT dash · SPACE strike a pell, talk, or hit in a fight · brush a wild kin to fight it · R raise · E dex · F fuse · B study · J journal · V evolve · ESC menu</div>
+
+  <div id="stick" role="group" aria-label="Movement joystick">
+    <div id="stickBase"><i id="stickKnob"></i></div>
+    <div id="stickLabel">DRAG TO WALK</div>
+  </div>
+  <button id="btnSprint" class="off" aria-pressed="false" aria-label="Sprint: outside the walls only"><b>WALK</b></button>
+  <button id="btnRest" class="hide" aria-label="Rest for the night"><b>REST</b></button>
+  <button id="btnSkillsMenu" type="button" aria-label="Open your skills and attacks">SKILLS</button>
+  <button id="btnFish" class="hide" aria-label="Fish, or tend the beds"><b>FISH</b></button>
+  <div id="fishHud" aria-hidden="true"><b id="fishPhase">READY</b><span id="fishOdds"></span></div>
+  <div id="restFade" aria-hidden="true"></div>
+  <div id="restSkip" aria-hidden="true"></div>
+
+  <button id="btnTalk" class="warm" style="display:none;position:absolute;left:50%;bottom:152px;transform:translateX(-50%);letter-spacing:2px">TALK</button>
+
+  <div id="yard">
+    <div id="yardTitle">TRAINING YARD</div>
+    <div id="yardInfo">FIVE STATIONS · WALK UP AND PRESS DRILL</div>
+    <button id="btnStrike" class="warm">DRILL</button>
+  </div>
+
+  <!-- a short card between regions: the phone gets a beat to settle and the
+       far half of the world is culled while it is up -->
+  <div id="zoneLoad" aria-live="polite">
+    <div class="zlbox">
+      <small id="zlKicker">ENTERING</small>
+      <b id="zlName"></b>
+      <i id="zlSub"></i>
+      <div class="zlbar"><span></span></div>
+    </div>
+  </div>
+
+  <div id="targetBar" aria-live="polite">
+    <b id="tgtName">NO TARGET</b>
+    <div class="tgtHp"><i id="tgtHpFill"></i></div>
+  </div>
+  <div id="skillCluster" role="toolbar" aria-label="Abilities">
+    <button class="skBtn skFocus" data-ab="focus" aria-label="Focus"><span class="skIco">✧</span><span class="skLab">Focus</span><span class="skMp">0</span><span class="skCd"></span><span class="skNum"></span><span class="skKey">Q</span></button>
+    <button class="skBtn" data-ab="guard" aria-label="Guard"><span class="skIco">⛊</span><span class="skLab">Guard</span><span class="skMp">5</span><span class="skCd"></span><span class="skNum"></span><span class="skKey">E</span></button>
+    <button class="skBtn" data-ab="dodge" aria-label="Dodge"><span class="skIco">↯</span><span class="skLab">Dodge</span><span class="skMp">8</span><span class="skCd"></span><span class="skNum"></span><span class="skKey">R</span></button>
+    <button class="skBtn" data-ab="ult" aria-label="Ascendant"><span class="skIco">❈</span><span class="skLab">Ult</span><span class="skMp">34</span><span class="skCd"></span><span class="skNum"></span><span class="skKey">3</span></button>
+    <button class="skBtn" data-ab="sig" aria-label="Signature"><span class="skIco">✷</span><span class="skLab">Sig</span><span class="skMp">22</span><span class="skCd"></span><span class="skNum"></span><span class="skKey">2</span></button>
+    <button class="skBtn" data-ab="blast" aria-label="Bond blast"><span class="skIco">✦</span><span class="skLab">Blast</span><span class="skMp">14</span><span class="skCd"></span><span class="skNum"></span><span class="skKey">1</span></button>
+    <button id="skAttack" class="skBtn" data-ab="strike" aria-label="Strike"><span class="skIco">⚔</span><span class="skLab">Strike</span><span class="skCd"></span><span class="skNum"></span></button>
+    <div id="cbVitals">
+      <div class="cbBar hp"><i id="cbHpFill"></i><em></em></div>
+      <div class="cbBar mp"><i id="cbMpFill"></i><em id="cbMpGhost"></em></div>
+    </div>
+    <div id="kinStatus" title="Partner"><i>🐾</i><span id="kinReady"></span></div>
+  </div>
+
+  <div id="partnerState" aria-live="polite">STAYING</div>
+  <div id="combatBar" role="toolbar" aria-label="Combat">
+    <div id="cbRes"><i></i></div>
+    <div id="cbSlots">
+      <button id="cbAttack" class="cbBtn" aria-label="Strike"><span class="ico">⚔</span><span class="lab">Strike</span><span class="cdSweep"></span><span class="cdNum"></span></button>
+      <button class="cbBtn cbSkill" data-skill="blast" aria-label="Bond blast"><span class="key">1</span><span class="ico">✦</span><span class="lab">Blast</span><span class="cdSweep"></span><span class="cdNum"></span></button>
+      <button class="cbBtn cbSkill" data-skill="sig" aria-label="Signature"><span class="key">2</span><span class="ico">✷</span><span class="lab">Sig</span><span class="cdSweep"></span><span class="cdNum"></span></button>
+      <button class="cbBtn cbSkill" data-skill="ult" aria-label="Ascendant"><span class="key">3</span><span class="ico">❈</span><span class="lab">Ult</span><span class="cdSweep"></span><span class="cdNum"></span></button>
+    </div>
+    <button id="cbKin" class="cbBtn" aria-label="Companion commands"><span class="ico">🐾</span><span class="lab">Kin</span><span class="cdSweep"></span></button>
+    <div id="kinCmds" role="menu">
+      <button data-cmd="stay">Stay <small>it holds its ground</small></button>
+      <button data-cmd="heel">Heel <small>it falls in</small></button>
+      <button data-cmd="recall">Come to me <small>puts it beside you</small></button>
+      <button data-cmd="look">Look <small>it follows your gaze</small></button>
+      <button data-cmd="rush" class="locked" disabled>Attack that <small>duel only</small></button>
+      <button data-cmd="blast" class="locked" disabled>Use its skill <small>duel only</small></button>
+    </div>
+  </div>
+
+  <div id="battle">
+    <div id="bTop">
+      <div class="bside">
+        <div class="por" id="foePor" data-k="WILD"></div>
+        <div class="binfo">
+          <div><b id="foeName">WILD</b> <span id="foeLvl" style="color:var(--mu)"></span></div>
+          <div class="bar" id="foeBar"><i></i></div>
+        </div>
+      </div>
+      <div class="bside right">
+        <div class="binfo" style="text-align:right">
+          <div><b id="myName">KIN</b> <span id="myLvl" style="color:var(--mu)"></span></div>
+          <div class="bar" id="myBar"><i></i></div>
+        </div>
+        <div class="por" id="myPor" data-k="YOU"></div>
+      </div>
+    </div>
+    <div id="bDist"><span id="bDistDots">DISTANCE ●●○</span><span id="bTurn">REAL TIME</span></div>
+    <div id="bMoves">
+      <button data-m="in">Move in</button>
+      <button data-m="out">Back off</button>
+      <button data-m="mc" class="warm">Tamer strike</button>
+      <button data-m="dodge" class="ghost">Dodge</button>
+      <button data-m="rush" class="cool">Drill rush</button>
+      <button data-m="blast" class="warm">Bond blast</button>
+      <button data-m="sig" class="warm">SIGNATURE</button>
+      <button data-m="ult" class="warm">ASCENDANT</button>
+      <button data-m="guard" class="ghost">Guard</button>
+      <button data-m="focus" class="ghost">Focus</button>
+      <button data-m="run" class="ghost">Run</button>
+    </div>
+    <div id="bLog">What will you do?</div>
+  </div>
+
+  <div id="panel"><button class="x ghost" id="panelClose">Close</button><div id="panelBody"></div></div>
+</div>
+
+<div id="title">
+  <!-- the theme: a CC0 orchestral cue. Nothing here plays on load — the same
+       first touch the browser wants before it will start any audio starts it. -->
+  <!-- [AV] two sources, mp3 first: it is the one every Android and every
+       Safari decodes, and the ogg stays beside it as the original CC0 encode.
+       preload auto from the start, so the buffer is ready before the first
+       gesture rather than after it. -->
+  <audio id="titleTheme" preload="auto" loop aria-hidden="true" playsinline>
+    <source src="./art/title-theme.mp3?v=587" type="audio/mpeg">
+    <source src="./art/title-theme.ogg?v=587" type="audio/ogg">
+  </audio>
+  <div id="titleScene" aria-hidden="true">
+    <!-- the moving backdrop: muted and playsinline so a phone will start it, no
+         autoplay attribute so it cannot run before the boot is finished -->
+    <video id="titleClip" muted playsinline loop preload="auto" tabindex="-1"
+      disablepictureinpicture poster="./art/title-poster.jpg" aria-hidden="true">
+      <source src="./art/title-loop.mp4?v=587" type="video/mp4">
+      <source src="./art/title-loop.webm?v=587" type="video/webm">
+    </video>
+  </div>
+  <div id="titleLife" aria-hidden="true">
+    <i class="smoke"></i>
+    <i class="smoke s2"></i>
+    <i class="heat"></i>
+    <i class="fire"></i>
+    <i class="spark"></i>
+    <i class="spark k2"></i>
+    <i class="spark k3"></i>
+    <i class="spark k4"></i>
+    <i class="spark k5"></i>
+    <i class="spark k6"></i>
+  </div>
+  <div id="embers" aria-hidden="true"></div>
+  <div id="titleInner">
+    <div class="kicker">A KIN-RAISING ODYSSEY</div>
+    <div id="wordmark">
+      <svg class="ornament" viewBox="0 0 300 26" aria-hidden="true" focusable="false">
+        <defs>
+          <linearGradient id="wylOrnL" x1="0" y1="0" x2="1" y2="0">
+            <stop offset="0" stop-color="#ffcf8a" stop-opacity="0"/>
+            <stop offset=".55" stop-color="#ffcf8a" stop-opacity=".45"/>
+            <stop offset="1" stop-color="#ffe7bf" stop-opacity=".95"/>
+          </linearGradient>
+          <linearGradient id="wylOrnR" x1="1" y1="0" x2="0" y2="0">
+            <stop offset="0" stop-color="#ffcf8a" stop-opacity="0"/>
+            <stop offset=".55" stop-color="#ffcf8a" stop-opacity=".45"/>
+            <stop offset="1" stop-color="#ffe7bf" stop-opacity=".95"/>
+          </linearGradient>
+        </defs>
+        <g fill="none" stroke-width="1.4" stroke-linecap="round">
+          <path d="M6 13 H126" stroke="url(#wylOrnL)"/>
+          <path d="M174 13 H294" stroke="url(#wylOrnR)"/>
+          <path d="M126 13 C134 13 137 4 145 4" stroke="#ffcf8a" stroke-opacity=".7"/>
+          <path d="M126 13 C134 13 137 22 145 22" stroke="#ffcf8a" stroke-opacity=".7"/>
+          <path d="M174 13 C166 13 163 4 155 4" stroke="#ffcf8a" stroke-opacity=".7"/>
+          <path d="M174 13 C166 13 163 22 155 22" stroke="#ffcf8a" stroke-opacity=".7"/>
+        </g>
+        <path d="M150 4 l8 9 l-8 9 l-8 -9 z" fill="#ffe7bf"/>
+        <path d="M128 9 l3.5 4 l-3.5 4 l-3.5 -4 z" fill="#ffcf8a" fill-opacity=".8"/>
+        <path d="M172 9 l3.5 4 l-3.5 4 l-3.5 -4 z" fill="#ffcf8a" fill-opacity=".8"/>
+      </svg>
+      <h1><span>LIVING</span><span>WYLD</span></h1>
+    </div>
+    <h2>EMBERWILD</h2>
+    <svg id="titleRule" viewBox="0 0 460 18" aria-hidden="true" focusable="false">
+      <defs>
+        <linearGradient id="wylRuleL" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stop-color="#ffcf8a" stop-opacity="0"/>
+          <stop offset=".6" stop-color="#ffcf8a" stop-opacity=".4"/>
+          <stop offset="1" stop-color="#ffe7bf" stop-opacity=".9"/>
+        </linearGradient>
+        <linearGradient id="wylRuleR" x1="1" y1="0" x2="0" y2="0">
+          <stop offset="0" stop-color="#ffcf8a" stop-opacity="0"/>
+          <stop offset=".6" stop-color="#ffcf8a" stop-opacity=".4"/>
+          <stop offset="1" stop-color="#ffe7bf" stop-opacity=".9"/>
+        </linearGradient>
+      </defs>
+      <path d="M4 9 H196" stroke="url(#wylRuleL)" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+      <path d="M264 9 H456" stroke="url(#wylRuleR)" stroke-width="1.3" fill="none" stroke-linecap="round"/>
+      <path d="M196 9 c7 0 9 -5 14 -5" fill="none" stroke="#ffcf8a" stroke-width="1.2" stroke-opacity=".75" stroke-linecap="round"/>
+      <path d="M196 9 c7 0 9 5 14 5" fill="none" stroke="#ffcf8a" stroke-width="1.2" stroke-opacity=".75" stroke-linecap="round"/>
+      <path d="M264 9 c-7 0 -9 -5 -14 -5" fill="none" stroke="#ffcf8a" stroke-width="1.2" stroke-opacity=".75" stroke-linecap="round"/>
+      <path d="M264 9 c-7 0 -9 5 -14 5" fill="none" stroke="#ffcf8a" stroke-width="1.2" stroke-opacity=".75" stroke-linecap="round"/>
+      <path d="M230 3.5 l7 5.5 l-7 5.5 l-7 -5.5 z" fill="#ffe7bf"/>
+      <circle cx="205" cy="9" r="1.5" fill="#ffcf8a" fill-opacity=".85"/>
+      <circle cx="255" cy="9" r="1.5" fill="#ffcf8a" fill-opacity=".85"/>
+    </svg>
+    <div class="row">
+      <button id="btnStart" class="warm" aria-label="New game">New</button>
+      <button id="btnContinue" class="ghost">Continue</button>
+      <!-- [CARD] the memory card is reachable before a run starts, which is the
+           point of a card: a player can put someone else's run back in first -->
+      <button id="btnMemory" class="ghost">Saved runs</button>
+    </div>
+    <!-- [BUILD 350] the world finishes behind the title, and says so here: the
+         poster is open while the props, the livestock and the keeper's partner
+         are built, so the wait happens where the player can see the game. -->
+    <div id="worldLine" hidden role="status"></div>
+    <!-- [AV] shown only when the browser refused the theme without a gesture.
+         Letters only, no box, and never in the way of the buttons: the tap that
+         starts the music is the same tap anywhere on the poster. -->
+    <p id="titleSoundTap" hidden>tap for sound</p>
+    <!-- [STORY] the starter is chosen inside the game: pressing New opens at the
+         nest and the panel there offers the eggs. These blocks stay in the DOM
+         (hidden) because the title's name readout and the egg builder still
+         point at them, and a missing element there would throw. -->
+    <div id="eggs" style="display:none"></div>
+    <p id="eggHint" style="display:none">Choose an egg to begin.</p>
+    <div id="nameRow" style="display:none">
+      <label>TAMER <input id="tamerNameInput" maxlength="14" placeholder="your name" autocomplete="off" spellcheck="false"></label>
+      <!-- the kin is named at the nest, where it hatches -->
+      <label style="display:none">KIN <input id="kinNameInput" maxlength="14" placeholder="choose an egg first" autocomplete="off" spellcheck="false" disabled></label>
+    </div>
+    <div id="nameClass" style="display:none"><span id="ncTamer"></span><span id="ncKin"></span></div>
+  </div>
+  <div id="titleCredits">Art by Jacob · theme 'A Legend Will Rise' by CodeManu (CC0) · kin &amp; scenery models CC BY 4.0 vinish.dev · textures CC0 Poly Haven</div>
+  <!-- [BUILD 341] which copy this is, on the poster: filled from the BUILD
+       constant below, so it cannot disagree with the code the phone loaded -->
+  <div id="titleBuild" aria-hidden="true">build 508</div>
+</div>
+
+<div id="memoryCard" role="dialog" aria-modal="true" aria-label="Saved runs" aria-hidden="true">
+  <div class="mcCard">
+    <div class="mcHead">
+      <b>SAVED RUNS</b>
+      <span id="mcWhere">LIVING WYLD · EMBERWILD</span>
+      <button id="mcClose" class="ghost" aria-label="Close saved runs">Close</button>
+    </div>
+    <div id="mcSlots"></div>
+    <div class="mcFoot" id="mcNote">Saves live in the game itself, not in a file name, so they survive every build. Export a card to keep a copy outside the phone.</div>
+  </div>
+</div>
+
+<div id="load">WAKING THE NEST…</div>
+<!-- [BUILD 350] the real number under the plain line: bytes of the boot set
+     that have actually arrived, as a percentage. It is read from the browser's
+     own timing entries and a size list the build writes, so it can only move
+     when a byte has landed. -->
+<div id="loadPct" hidden aria-live="off"></div>
+<script>/* build 497: a software GL cannot keep a half-float target; the composite then paints black. */
+(function(){try{var c=document.createElement("canvas"),g=c.getContext("webgl2")||c.getContext("webgl");if(!g){window.__WYLD_SOFT_GL=1;return}var x=g.getExtension("WEBGL_debug_renderer_info"),r=x?g.getParameter(x.UNMASKED_RENDERER_WEBGL):"";window.__WYLD_SOFT_GL=/swiftshader|llvmpipe|software|basic render/i.test(String(r));window.__WYLD_GL_NAME=String(r).slice(0,60)}catch(e){window.__WYLD_SOFT_GL=0}})();</script>
+<script>
+/* [BUILD 350] The plain line says what is happening; this says how far along it
+   is, and it is a real number: the bytes of the boot list the browser has
+   actually received, divided by the bytes in that list. The list is written by
+   the build (sw-boot.json, with a size per entry), so nothing here guesses.
+   If the list cannot be read, the line simply keeps its plain words. */
+(function () {
+  var out = document.getElementById('loadPct');
+  var plate = document.getElementById('load');
+  if (!out) return;
+  var want = {}, total = 0, timer = 0;
+
+  function keyOf(url) {
+    try {
+      var p = new URL(url, location.href).pathname.replace(/^\/+/, '');
+      return p === '' ? 'index.html' : p;
+    } catch (e) { return ''; }
+  }
+  function received() {
+    var got = 0;
+    var rs = performance.getEntriesByType ? performance.getEntriesByType('resource') : [];
+    for (var i = 0; i < rs.length; i++) {
+      var k = keyOf(rs[i].name);
+      if (want[k] == null) continue;
+      var n = rs[i].decodedBodySize || rs[i].transferSize || 0;
+      if (n) got += Math.min(n, want[k]);
+    }
+    return got;
+  }
+  function paint() {
+    if (!plate || plate.classList.contains('gone')) { out.hidden = true; return; }
+    var pct = total ? Math.min(100, Math.floor((received() / total) * 100)) : 0;
+    var step = (window.__WYLD_STEP || 'module').toUpperCase();
+    out.textContent = step + ' · ' + pct + '%';
+  }
+  /* the list is small and the worker already stores it */
+  fetch('./sw-boot.json', { cache: 'no-cache' }).then(function (r) { return r.json(); }).then(function (j) {
+    var sizes = (j && j.sizes) || {};
+    for (var k in sizes) {
+      var rel = k.replace(/^\.\//, '').replace(/^\.$/, 'index.html');
+      if (!rel || !sizes[k]) continue;
+      want[rel] = sizes[k];
+      total += sizes[k];
+    }
+    if (!total) return;
+    out.hidden = false;
+    paint();
+    timer = setInterval(paint, 250);
+  }).catch(function () { /* no list: the plain line is enough */ });
+})();
+</script>
+<div id="toast"></div>
+<div id="qbeat" aria-live="polite"></div>
+
+<script>
+/* [LOAD] the interface's two folds. Both are remembered, so a keeper who opens
+   the pouch or the kin's detail keeps it open next time; nothing here touches
+   the game, and a storage failure (private mode) just means it forgets. */
+(function () {
+  var menu = document.getElementById('hudMenu');
+  var card = document.getElementById('kinCard');
+  var more = document.getElementById('kinMore');
+  var btn = document.getElementById('hudMenuBtn');
+  function get(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function set(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+  var panel = document.getElementById('menuPanel');
+  var close = document.getElementById('menuPanelClose');
+  if (card && get('wyld-kin-open') === '1') card.classList.remove('compact');
+  function show(on) {
+    if (!menu || !panel) return;
+    menu.classList.toggle('open', on);
+    panel.classList.toggle('on', on);
+    panel.setAttribute('aria-hidden', on ? 'false' : 'true');
+    set('wyld-hud-open', on ? '1' : '0');
+  }
+  if (btn) btn.onclick = function (e) { e.stopPropagation(); show(!menu.classList.contains('open')); };
+  if (close) close.onclick = function (e) { e.stopPropagation(); show(false); };
+  if (panel) panel.addEventListener('pointerdown', function (e) {
+    if (e.target === panel) show(false);
+  });
+  /* an action opens the game's own panel, which sits under this one: the menu
+     has to get out of the way the moment a button in it is used */
+  var dock = document.getElementById('acts');
+  if (dock) dock.addEventListener('click', function (e) {
+    if (e.target && e.target.tagName === 'BUTTON') show(false);
+  });
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && menu && menu.classList.contains('open')) show(false);
+  });
+  if (more) more.onclick = function (e) {
+    e.stopPropagation();
+    card.classList.toggle('compact');
+    set('wyld-kin-open', card.classList.contains('compact') ? '0' : '1');
+    more.textContent = card.classList.contains('compact') ? '\u25be' : '\u25b4';
+  };
+
+})();
+</script>
+
+<!-- [LOAD] if the world never draws a frame, say so with the real error -->
+<div id="bootFail">
+  <div class="bfbox">
+    <div class="bfkick">LIVING WYLD</div>
+    <h2>The world did not start</h2>
+    <p id="bfWhy">No frame was drawn. This is usually a half-cached build or a browser missing something the world needs.</p>
+    <button id="bfReload" class="warm">Reload the game</button>
+    <div class="bfnote">If this card comes back, send a screenshot of it — the line above is the actual error.</div>
+    <div class="bfnote" id="bfTrace" style="font-family:ui-monospace,Menlo,monospace;white-space:pre-wrap;word-break:break-word"></div>
+  </div>
+</div>
+<script>
+(function () {
+  /* The card fires on a STALL, not on a clock. It used to appear 20 s after
+     load no matter what, and the warm pass alone runs longer than that on a
+     phone — so a boot that was still working was declared dead, and the card
+     then sat over the world for ever. Now the boot publishes every step it
+     reaches and every eight materials it warms, and only 40 s of complete
+     silence raises the card; if a frame arrives at any point, it is taken down
+     again and the game is left alone. */
+  var QUIET = 40000;
+  var el = document.getElementById('bootFail');
+  var why = document.getElementById('bfWhy');
+  var trace = document.getElementById('bfTrace');
+  var lastSig = null, lastMove = Date.now(), shown = false;
+  /* [BUILD 342] a card the GAME can raise, for a stall in the middle of play
+     (the opening's watchdog). Same box, same button, same line format as the
+     boot card, so a photo of either one reads the same way. */
+  window.__wyldShowFail = function (line, heading, detail) {
+    dead = true;
+    var h = el && el.querySelector('h2');
+    if (h && heading) h.textContent = heading;
+    if (why) why.textContent = line;
+    if (trace) trace.textContent = detail || '';
+    if (el) el.classList.add('on');
+  };
+  window.__wyldHideFail = function () {
+    dead = false;
+    shown = false;
+    if (el) el.classList.remove('on');
+  };
+  /* [BUILD 340] a load that is never going to finish. Once a file the game
+     needs has failed, the card stays: the boot is not slow any more, it is
+     over, and the silence timer that would take the card down is measuring the
+     wrong thing. */
+  var dead = false;
+  function signature() {
+    var steps = (window.__STEPS || []).length;
+    var load = '';
+    try { load = (document.getElementById('load') || {}).textContent || ''; } catch (e) {}
+    var n = (window.__errs || []).length;
+    return steps + '|' + load + '|' + n;
+  }
+  function hide() {
+    if (dead) return;                 /* a dead load has nothing to hide behind */
+    if (!shown || !el) return;
+    shown = false;
+    el.classList.remove('on');
+  }
+  function show() {
+    if (!el || shown) return;
+    shown = true;
+    var errs = window.__errs || [];
+    var step = window.__WYLD_STEP || 'module';
+    /* the card says where the boot stopped, not just that it stopped: "stopped
+       after props" is the line that tells us which system threw */
+    var last = errs.length ? errs[errs.length - 1] : null;
+    /* the boot records the renderer stage's own throw; it is the only error that
+       can stop the page before the loop exists, so it is quoted first */
+    var detail = (window.__BOOTERR ? String(window.__BOOTERR).split('\n')[0] : null)
+      || (last ? (last.message || String(last)) : 'no error was reported');
+    if (why) why.textContent = 'stopped after ' + step + ' · ' + detail + ' · build ' + (window.__WYLD_BUILD || '?');
+    /* the stack, when one was recorded: it names the file and line, which is the
+       only way a failure on someone else's phone can be repaired */
+    if (trace) trace.textContent = window.__WYLD_TRACE ? String(window.__WYLD_TRACE).split('\n').slice(0, 6).join('\n') : '';
+    el.classList.add('on');
+  }
+  /* [BUILD 340] A module that never loaded is a dead load, and it used to be a
+     silent one: a 406 on one file in the graph (a half-cached build, an old
+     worker serving an old list, a dropped connection mid-install) meant no
+     script ran, so no step was published, and the only thing watching was the
+     40-second silence timer. The card now comes up the moment a script or a
+     module preload fails, with the file named in it — that line is the whole
+     diagnosis for a phone nobody can plug a console into. */
+  window.addEventListener('error', function (ev) {
+    var t = ev && ev.target;
+    if (!t || !t.tagName) return;
+    if (t.tagName !== 'SCRIPT' && t.tagName !== 'LINK') return;
+    var u = (t.src || t.href || '').replace(location.origin, '').split('?')[0];
+    /* the browser reports the failure on the top-level script, not on the
+       module inside the graph that 406'd: the console names that one, this
+       names the tree it was in */
+    dead = true;
+    window.__BOOTERR = 'a file the game needs did not load (in the graph under ' + u + ')';
+    if (why) why.textContent = 'stopped after module · ' + window.__BOOTERR + ' · build ' + (window.__WYLD_BUILD || '?');
+    if (trace) trace.textContent = 'Clear the cache and reload — the copy on this device is incomplete.';
+    if (el) el.classList.add('on');
+    shown = true;
+  }, true);
+  setInterval(function () {
+    if (window.__WYLD_BOOTED && !dead) { hide(); return; }
+    if (dead) { show(); return; }
+    var s = signature();
+    if (s !== lastSig) { lastSig = s; lastMove = Date.now(); }
+    if (Date.now() - lastMove > QUIET) show(); else hide();
+  }, 500);
+  var b = document.getElementById('bfReload');
+  if (b) b.onclick = function () {
+    /* [BUILD 340] the strongest clear a page can do. Every cache, and the
+       worker itself — including a new one that installed and is waiting. A
+       phone whose old worker is serving a half-cached build could otherwise
+       never reach the new files, because the code that offers the update is the
+       code that will not load. */
+    try {
+      if (window.caches) caches.keys().then(function (k) {
+        return Promise.all(k.map(function (n) { return caches.delete(n); }));
+      }).catch(function () {});
+    } catch (e) {}
+    try {
+      if (navigator.serviceWorker && navigator.serviceWorker.getRegistrations) {
+        navigator.serviceWorker.getRegistrations().then(function (rs) {
+          return Promise.all(rs.map(function (r) {
+            try { if (r.waiting) r.waiting.postMessage({ type: 'skip-waiting' }); } catch (e) {}
+            try { if (r.active) r.active.postMessage({ type: 'skip-waiting' }); } catch (e) {}
+            return r.unregister();
+          }));
+        }).catch(function () {});
+      }
+    } catch (e) {}
+    setTimeout(function () { location.reload(); }, 150);
+  };
+})();
+</script>
+
+<!-- [STORY] the keeper card: chapter one, then the keeper's sex, then the kit,
+     and the egg after all three. The card scrolls inside itself and its button
+     is pinned, so a landscape phone can always reach it. -->
+<div id="hero" role="dialog" aria-modal="true" aria-labelledby="heroTitle">
+  <div class="hbox">
+    <div class="hscroll" data-dragscroll="1">
+      <div class="hkick" id="heroKick">THE LONG EMBER · CHAPTER ONE</div>
+      <h2 id="heroTitle">The nest fire</h2>
+      <p class="hlede" id="heroLede">The nest fire has burned low since the old keepers went east.</p>
+      <div class="hstep" data-step="0" id="heroOpening"></div>
+      <div class="hstep" data-step="1" hidden>
+        <div class="hlabel">THE KEEPER</div>
+        <div id="heroStage" style="position:relative;width:100%;height:44vh;min-height:200px;border:1px solid #6a5233;border-radius:10px;overflow:hidden;background:#0d0a08"></div>
+        <div class="hletters">
+          <button class="hletter" data-body="f" type="button"><b>Female</b><span>Long braid down the back, coat to the knee.</span></button>
+          <button class="hletter" data-body="m" type="button"><b>Male</b><span>Broader through the chest, hair cut to the jaw.</span></button>
+        </div>
+      </div>
+      <div class="hstep" data-step="2" hidden>
+        <div class="hlabel">CALLING</div>
+        <div class="hclasswrap" id="heroClasses"></div>
+      </div>
+      <div class="hnote" id="heroNote">You can begin again from the title at any time — the save remembers this choice.</div>
+    </div>
+    <div class="hfoot"><button id="heroGo" class="warm" type="button">Begin</button></div>
+  </div>
+</div>
+
+<!-- [STORY] one line of the story over the live world: letters only, no plate,
+     so the hatch reads as a scene rather than as a card -->
+<div id="wyldLine" aria-live="polite"></div>
+
+<!-- [LOAD] the update notice. Shown when the server reports a newer build than
+     the one running; never blocks play, because an old build that works is
+     better than a modal over a game someone is in the middle of. -->
+<div id="update">
+  <div class="upbox">
+    <div class="upkick">A NEWER WYLD IS READY</div>
+    <h2 id="upTitle">Update available</h2>
+    <p id="upBody">This copy is an older build. Updating keeps your kin, your progress and exactly where you are standing.</p>
+    <div class="uprow">
+      <button id="upNow" class="warm">Update now</button>
+      <button id="upSkip" class="ghost">Play anyway</button>
+    </div>
+    <div class="upnote">If the update cannot be fetched, try again later.</div>
+  </div>
+</div>
+
+<script>
+/* [BUILD] Which copy this is. It is not a property of the server: the
+   single-file build opens from a phone's own storage with no worker at all,
+   and it still has to name itself — in the title corner, in a save record and
+   in a diagnostic. Stamped once here, from the number the page loads its code
+   at, so the two can never disagree. */
+const BUILD = '591';
+try { window.__WYLD_BUILD = BUILD; } catch (e) { /* private mode */ }
+const titleBuildEl = document.getElementById('titleBuild');
+if (titleBuildEl) titleBuildEl.textContent = 'build ' + BUILD;
+</script>
+<script>
+/* [OFFLINE] The worker is registered at the site root, so its scope covers the
+   whole game and every texture, model and clip under it.
+
+   It caches the game under the worker's own rules: [BUILD 350] three files at a
+   time once the title is up, and it stops while a fight, a scene or a locked
+   phone has the player's attention. [BUILD 425] The in-game download for
+   offline play is gone; this worker is the only cache.
+
+   Nothing on this page reloads behind a player's back any more. A new build's
+   worker waits; the title offers "Update ready - restart", and that tap is the
+   only thing that swaps the build. */
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js?v=' + BUILD, { scope: './', updateViaCache: 'none' })
+      .then((reg) => {
+        /* a phone can sit on the same page for days: look for a new build each
+           time the app comes back to the foreground as well as at boot */
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState !== 'visible') return;
+          try { reg.update(); } catch (e) { /* offline */ }
+        });
+      })
+      .catch(() => { /* no worker: the page still runs online, just not offline */ });
+  });
+}
+</script>
+<script>
+/* [SAVE] A browser can refuse storage outright — a locked-down phone, a
+   private tab, or a file opened in a mode with no origin to hang data on. The
+   game is still perfectly playable; it just cannot keep the run. Say so once,
+   in plain words, instead of silently forgetting the player's kin. Nothing is
+   blocked and nothing waits: this is a line that can be tapped away. */
+(function () {
+  var ok = true;
+  try {
+    localStorage.setItem('wyld.storage.probe', '1');
+    localStorage.removeItem('wyld.storage.probe');
+  } catch (e) { ok = false; }
+  if (ok) return;
+  function show() {
+    if (document.getElementById('storageWarn')) return;
+    var d = document.createElement('div');
+    d.id = 'storageWarn';
+    d.setAttribute('role', 'status');
+    d.textContent = 'This browser is blocking storage, so your run cannot be saved. ' +
+      'The game still plays — tap this line to hide it.';
+    d.style.cssText = 'position:fixed;z-index:9999;left:50%;transform:translateX(-50%);' +
+      'top:calc(10px + env(safe-area-inset-top,0px));max-width:min(560px,92vw);' +
+      'padding:10px 14px;border-radius:12px;background:rgba(20,8,26,.94);' +
+      'color:#ffe9c6;font:13px/1.35 system-ui,-apple-system,sans-serif;' +
+      'border:1px solid rgba(255,210,150,.35);box-shadow:0 6px 20px rgba(0,0,0,.5);' +
+      'text-align:center;cursor:pointer';
+    d.onclick = function () { d.remove(); };
+    (document.body || document.documentElement).appendChild(d);
+    setTimeout(function () { if (d.parentNode) d.remove(); }, 16000);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', show);
+  else show();
+})();
+</script>
+<script>/* colour A/B for the build 411 before/after sheet */if(/[?&]colour=old/.test(location.search))window.__WYLD_OLD_COLOUR=1;</script>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.js?v=587" } }
+</script>
+<script type="module" src="./game.js?v=587"></script>
+<!-- build 440: the title screen's loading line. Real bytes, real words, and the
+     frame loop starts only after it has finished. -->
+<script type="module" src="./game/boot-bar.js?v=587"></script>
+<script type="module" src="./game/combat-buffer.js?v=587"></script>
+<!-- build 418: static scenery batching and the auto-throttle. Both are plain
+     modules: the batcher waits for the scene and merges scenery once per
+     container, the throttle samples the frame rate the game already exposes. -->
+<script type="module" src="./game/static-batcher.js?v=587"></script>
+<script type="module" src="./renderer/auto-throttle.js?v=587"></script>
+<script type="module" src="./renderer/scenery-lod.js?v=587"></script>
+<script type="module" src="./game/kinrepaint-547.js?v=587"></script>
+<script type="module" src="./game/tavern-549.js?v=549"></script>
+<script type="module" src="./game/title-550.js?v=550"></script>
+<script type="module" src="./game/hero-553.js?v=553"></script>
+<script type="module" src="./game/phone-555.js?v=555"></script>
+<script type="module" src="./game/pad-561.js?v=561"></script>
+<script type="module" src="./game/points-562.js?v=562"></script>
+<script type="module" src="./game/fish-570.js?v=570"></script>
+<script>if(/[?&]perf=1/.test(location.search))import("./game/perf-watch.js?v=587");</script>
+<style>
+/* One launcher, one sheet. The old row of panel buttons is retired from the HUD
+   and lives here instead: a single round button in the bottom-left corner, in
+   the same safe-area column as the menu button, with the sheet opening above it
+   so a thumb can reach every entry without crossing the screen. */
+#panelLauncher { position: fixed; z-index: 60;
+  left: calc(16px + env(safe-area-inset-left, 0px));
+  bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+  width: 48px; height: 48px; padding: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 19px; line-height: 1; color: #ffe9c6; letter-spacing: 0;
+  background: radial-gradient(circle at 32% 28%, #2a1c33f2, #120b18f7);
+  border: 1px solid #6b5233; box-shadow: 0 6px 18px #000a, inset 0 1px 0 #ffffff14;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+#panelLauncher:active { border-color: #ffd9a0; color: #fff3d8; }
+#panelLauncher[aria-expanded="true"] { border-color: #ffcf8a; color: #ffeec8; }
+/* the retired buttons: still in the DOM because the sheet clicks them, never
+   drawn again */
+#btnRaise, #btnDex, #btnFuse, #btnStudy, #btnJournal, #btnDash, #btnSave, #btnMenu { display: none !important; }
+/* the corner's old glyph button goes too: exactly one launcher is drawn there.
+   It stays clickable (the sheet's Menu entry reaches the same panel), it is just
+   no longer a second target in the same thumb's reach. */
+#hudMenuBtn { display: none !important; }
+
+#panelSheet { position: fixed; z-index: 59;
+  left: calc(14px + env(safe-area-inset-left, 0px));
+  bottom: calc(138px + env(safe-area-inset-bottom, 0px));
+  width: min(272px, calc(100vw - 28px)); max-height: min(58vh, 420px);
+  overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch;
+  padding: 8px; border-radius: 14px;
+  background: linear-gradient(180deg, #241733f5, #120b18fa);
+  border: 1px solid #6b5233; box-shadow: 0 14px 34px #000c, inset 0 1px 0 #ffffff10;
+  opacity: 0; transform: translateY(6px) scale(.98); pointer-events: none;
+  transition: opacity .14s ease, transform .14s ease; }
+#panelSheet.on { opacity: 1; transform: none; pointer-events: auto; }
+#panelSheet b.psHead { display: block; font: 700 10px Georgia, serif; letter-spacing: .18em;
+  color: #c8a781; padding: 2px 6px 6px; }
+#panelSheet .psItem { display: flex; align-items: center; gap: 9px; width: 100%;
+  min-height: 46px; padding: 0 9px; margin: 1px 0; border-radius: 10px; cursor: pointer;
+  background: #ffffff06; border: 1px solid #ffffff10; color: #ffe9c6;
+  font: 600 13px Georgia, serif; letter-spacing: .03em; text-align: left;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+#panelSheet .psItem:active { background: #ffcf8a22; border-color: #ffcf8a66; }
+#panelSheet .psItem i { font-style: normal; width: 18px; text-align: center; font-size: 14px; color: #ffcf8a; }
+/* wide screens: a small popover beside the button rather than a sheet over the
+   bottom of the world */
+@media (min-width: 900px) {
+  #panelSheet { bottom: calc(80px + env(safe-area-inset-bottom, 0px));
+    left: calc(74px + env(safe-area-inset-left, 0px)); width: 236px; max-height: 60vh; }
+}
+@media (max-height: 520px) {
+  #panelSheet { bottom: calc(78px + env(safe-area-inset-bottom, 0px)); max-height: calc(100vh - 96px); }
+}
+</style>
+<style>
+/* the title screen's only footer: the attribution line, small and unboxed */
+#titleCredits { position: absolute; left: 0; right: 0; bottom: calc(9px + env(safe-area-inset-bottom, 0px) * var(--wyld-inv, 1)); z-index: 3;
+  text-align: center; pointer-events: none; font: 9px/1.4 "Trebuchet MS", Verdana, sans-serif;
+  letter-spacing: .14em; text-transform: uppercase; color: #c6a888; opacity: .4;
+  text-shadow: 0 1px 3px #000; }
+/* [BUILD 341] The running build, in the poster's bottom-right corner: the one
+   thing that answers "is this phone on the copy that was just published"
+   without a console, a settings screen or an update card. Same counter-scale
+   the HUD rows use, so it is legible on a phone stage and unchanged on a
+   monitor, and it leaves with the title screen because it lives inside it. */
+#titleBuild { position: absolute; z-index: 3;
+  right: calc(13px + env(safe-area-inset-right, 0px) * var(--wyld-inv, 1));
+  bottom: calc(8px + env(safe-area-inset-bottom, 0px) * var(--wyld-inv, 1));
+  pointer-events: none;
+  font: calc(10px * min(var(--ui-read, 1), 1.7))/1.4 "Trebuchet MS", Verdana, sans-serif;
+  letter-spacing: .18em; text-transform: uppercase; color: #e2c9a4; opacity: .62;
+  text-shadow: 0 1px 3px #000, 0 0 10px #0008; }
+/* Region entry card: 16:9 plate over the world, tap to dismiss, fades itself. */
+#regionCard { position: fixed; inset: 0; z-index: 90; display: flex; align-items: center;
+  justify-content: center; padding: 18px; background: #05030bcc; opacity: 0;
+  pointer-events: none; transition: opacity .35s ease; }
+#regionCard.on { opacity: 1; pointer-events: auto; }
+#regionCard .rcFrame { width: min(720px, 100%); border-radius: 14px; overflow: hidden;
+  border: 1px solid #6b5233; background: #0b0814; box-shadow: 0 24px 60px #000d; }
+#regionCard img { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9;
+  object-fit: contain; background: #0b0814; }
+#regionCard .rcName { padding: 10px 14px 12px; font: 700 15px Georgia, serif; color: #ffe9c6;
+  letter-spacing: .12em; text-transform: uppercase; background: linear-gradient(180deg, #120b18f2, #241733f2); }
+#regionCard .rcName span { display: block; font: 406 10px Georgia, serif; color: #c8a781;
+  letter-spacing: .16em; margin-top: 3px; }
+</style>
+<style id="hud390">
+/* ---- [BUILD 409] the bottom band, measured ---------------------------------
+   Left to right: the stick in the corner, the small column (sprint, rest, fish)
+   to its right, and the thumb row of attack and skills above the stick. Nothing
+   overlaps: the row's bottom is the stick's top plus 8 px, and the column starts
+   one stick-width in from the left edge. */
+:root { --stick-w: 128px; }
+#skillCluster { position: absolute; left: calc(18px + env(safe-area-inset-left, 0px));
+  right: auto; bottom: calc(var(--stick-w) + 26px + env(safe-area-inset-bottom, 0px));
+  flex-direction: row; align-items: flex-end; gap: 7px;
+  transform-origin: bottom left; z-index: 9; }
+#btnSprint, #btnRest, #btnFish { left: calc(26px + var(--stick-w) + env(safe-area-inset-left, 0px)); }
+#btnSprint { bottom: calc(20px + env(safe-area-inset-bottom, 0px)); }
+#btnRest { bottom: calc(58px + env(safe-area-inset-bottom, 0px)); }
+#btnFish { bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+@media (max-width: 900px) {
+  :root { --stick-w: 104px; }
+  #skillCluster .skBtn { width: 40px; height: 40px; }
+  #skillCluster #skAttack { width: 50px; height: 50px; }
+}
+@media (max-width: 390px) { :root { --stick-w: 96px; } }
+@media (max-height: 460px) {
+  #skillCluster { bottom: calc(var(--stick-w) + 20px + env(safe-area-inset-bottom, 0px)); }
+  #skillCluster .skBtn { width: 40px; height: 40px; }
+  #skillCluster #skAttack { width: 50px; height: 50px; }
+  #btnRest { bottom: calc(52px + env(safe-area-inset-bottom, 0px)); }
+  #btnFish { bottom: calc(84px + env(safe-area-inset-bottom, 0px)); }
+}
+body.battleOn #skillCluster { left: calc(18px + env(safe-area-inset-left, 0px)); right: auto;
+  bottom: calc(var(--stick-w) + 20px + env(safe-area-inset-bottom, 0px)); }
+</style>
+<script>window.__WYLD_STAMP={"build":591,"version":"1.2.0","stamp":"1.2.0-591-a226254-20261216043338","sha":"a226254","time":"20261216043338"};</script>
+<script type="module" src="./game/version-581.js?v=587"></script>
+<script type="module" src="./game/performance-pipeline-583.js?v=587"></script>
+</body>
+</html>

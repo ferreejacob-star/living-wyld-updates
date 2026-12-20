@@ -1,0 +1,47 @@
+import*as l from"three";let j=null,K=null;function q(n){const p=document.createElement("canvas");return p.width=p.height=n,{canvas:p,ctx:p.getContext("2d")}}function H(n=64){if(j)return j;const{canvas:p,ctx:a}=q(n),f=n/2,u=a.createRadialGradient(f,f,0,f,f,f);u.addColorStop(0,"rgba(255,255,240,1)"),u.addColorStop(.22,"rgba(255,238,180,0.95)"),u.addColorStop(.48,"rgba(255,150,60,0.55)"),u.addColorStop(.75,"rgba(190,60,20,0.20)"),u.addColorStop(1,"rgba(120,20,8,0)"),a.fillStyle=u,a.beginPath(),a.arc(f,f,f,0,Math.PI*2),a.fill();const g=new l.CanvasTexture(p);return g.colorSpace=l.SRGBColorSpace,g.needsUpdate=!0,j=g,g}function Y(n=128){if(K)return K;const{canvas:p,ctx:a}=q(n),f=9;for(let A=0;A<f;A++){const _=A/f*Math.PI*2+A*.7,N=n*(.14+A*37%11/42),d=n*(.1+A*53%9/70),o=n/2+Math.cos(_)*d,r=n/2+Math.sin(_)*d*.8,x=a.createRadialGradient(o,r,0,o,r,N);x.addColorStop(0,"rgba(214,210,206,0.42)"),x.addColorStop(.6,"rgba(190,186,182,0.18)"),x.addColorStop(1,"rgba(170,166,162,0)"),a.fillStyle=x,a.beginPath(),a.arc(o,r,N,0,Math.PI*2),a.fill()}const u=a.createRadialGradient(n/2,n/2,n*.3,n/2,n/2,n*.5);u.addColorStop(0,"rgba(0,0,0,0)"),u.addColorStop(1,"rgba(0,0,0,0.95)"),a.globalCompositeOperation="destination-out",a.fillStyle=u,a.fillRect(0,0,n,n),a.globalCompositeOperation="source-over";const g=new l.CanvasTexture(p);return g.colorSpace=l.SRGBColorSpace,g.needsUpdate=!0,K=g,g}const J=`
+  uniform vec3 uCam;
+  attribute vec3 aColor;
+  attribute float aSize;
+  attribute float aAlpha;
+  varying vec3 vColor;
+  varying float vAlpha;
+  void main() {
+    vColor = aColor;
+    /* additive sprites a metre from the lens are a white screen, not fire: the
+       plume dissolves as the camera enters it */
+    float near = smoothstep(1.1, 2.8, length(position - uCam));
+    vAlpha = aAlpha * near;
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    gl_PointSize = aSize * (320.0 / max(1.0, -mv.z));
+    gl_Position = projectionMatrix * mv;
+  }`,L=`
+  uniform sampler2D uMap;
+  varying vec3 vColor;
+  varying float vAlpha;
+  void main() {
+    vec4 t = texture2D(uMap, gl_PointCoord);
+    gl_FragColor = vec4(vColor * t.rgb, 1.0) * (t.a * vAlpha);
+  }`,Q=`
+  uniform vec3 uCam;
+  attribute float aSize;
+  attribute float aAlpha;
+  varying float vAlpha;
+  void main() {
+    vec4 mv = modelViewMatrix * vec4(position, 1.0);
+    float d = length(position - uCam);
+    /* 1 at distance, 0 within a couple of metres: the puffs dissolve before
+       the camera can enter them */
+    float near = smoothstep(1.2, 6.5, d);
+    vAlpha = aAlpha * near;
+    gl_PointSize = aSize * (420.0 / max(1.0, -mv.z));
+    gl_Position = projectionMatrix * mv;
+  }`,Z=`
+  uniform sampler2D uMap;
+  uniform vec3 uColor;
+  uniform float uOpacity;
+  varying float vAlpha;
+  void main() {
+    float a = texture2D(uMap, gl_PointCoord).a * vAlpha * uOpacity;
+    if (a < 0.002) discard;
+    gl_FragColor = vec4(uColor, a);
+  }`,T=new l.Vector3,I=new l.Color,U=[];function $(n,p){if(p&&p.node&&p.node.isObject3D)return p.node;const a=p&&p.name;if(a&&n){let f=null;if(n.traverse(u=>{f||u===n||u.name===a&&(f=u)}),!f&&n.userData){const u=n.userData.rig;u&&u[a]&&u[a].isObject3D&&(f=u[a])}if(f)return f}return n||null}function tt({scene:n,perTrail:p,life:a,size:f,rise:u,spread:g,hot:A,mid:_,cool:N}){const d=Math.max(1,p|0),o=new l.BufferGeometry,r=new Float32Array(d*3),x=new Float32Array(d*3),O=new Float32Array(d),P=new Float32Array(d),B=new Float32Array(d),S=new Float32Array(d),C=new Float32Array(d*3),e=new Float32Array(d);for(let i=0;i<d;i++)B[i]=a*(1+i/d*2),S[i]=a,e[i]=Math.random()*6.283,O[i]=0,P[i]=0;o.setAttribute("position",new l.BufferAttribute(r,3)),o.setAttribute("aColor",new l.BufferAttribute(x,3)),o.setAttribute("aSize",new l.BufferAttribute(O,1)),o.setAttribute("aAlpha",new l.BufferAttribute(P,1)),o.setDrawRange(0,d);const c=new l.ShaderMaterial({uniforms:{uMap:{value:H()},uCam:{value:new l.Vector3(0,900,0)}},vertexShader:J,fragmentShader:L,transparent:!0,blending:l.AdditiveBlending,depthWrite:!1,depthTest:!0}),s=new l.Points(o,c);return s.frustumCulled=!1,s.renderOrder=6,s.name="fire-trail",{points:s,geo:o,mat:c,pos:r,col:x,sz:O,alpha:P,age:B,lifeArr:S,vel:C,seed:e,count:d,cursor:0,acc:0,spawnN:0,spawnRate:d/Math.max(.12,a),anchors:[],hot:A,mid:_,cool:N,size:f,rise:u,spread:g,life:a,alive:0}}function et({scene:n=null,maxTrails:p=4,perTrail:a=48,life:f=.62,size:u=.44,colorHot:g=16771496,colorMid:A=16745764,colorCool:_=9378832,rise:N=.95,spread:d=.12}={}){const o=[],r={scene:n,perTrail:Math.max(4,a|0),life:Math.max(.08,Number(f)||.62),size:Math.max(.02,Number(u)||.34),rise:Number(N)||1.15,spread:Number(d)||.16,hot:new l.Color(g),mid:new l.Color(A),cool:new l.Color(_)};function x(e,c={}){if(!e||!r.scene||o.length>=p)return null;const s=tt(r),i=Array.isArray(c.anchors)&&c.anchors.length?c.anchors:[{node:e,offset:{y:.9}}];return s.anchors=i.map(M=>{const h=$(e,M),t=M&&(M.offset||M);return{node:h,ox:t&&Number(t.x)||0,oy:t&&t.y!=null?Number(t.y):0,oz:t&&Number(t.z)||0,world:new l.Vector3}}).filter(M=>M.node),s.anchors.length?(s.root=e,r.scene.add(s.points),o.push(s),s):null}function O(e){if(!e)return!1;r.scene&&r.scene.remove(e.points),e.geo.dispose(),e.mat.dispose();const c=o.indexOf(e);return c>=0&&o.splice(c,1),!0}function P(e){let c=0;for(let s=o.length-1;s>=0;s--)o[s].root===e&&(O(o[s]),c++);return c}function B(e,c){const s=e.cursor;e.cursor=(e.cursor+1)%e.count;const i=s*3;c.node.getWorldPosition(T),T.x+=c.ox,T.y+=c.oy,T.z+=c.oz;const M=r.spread;e.pos[i]=T.x+(Math.random()-.5)*M,e.pos[i+1]=T.y+(Math.random()-.5)*M*.6,e.pos[i+2]=T.z+(Math.random()-.5)*M,e.vel[i]=(Math.random()-.5)*.42,e.vel[i+1]=r.rise*(.55+Math.random()*.75),e.vel[i+2]=(Math.random()-.5)*.42,e.age[s]=0,e.lifeArr[s]=r.life*(.72+Math.random()*.56)}function S(e,c=null){const s=Number(e);if(!isFinite(s)||s<=0)return 0;const i=Math.min(s,.1);let M=0;if(c&&c.position)for(let h=0;h<o.length;h++){const t=o[h]&&o[h].mat&&o[h].mat.uniforms&&o[h].mat.uniforms.uCam;t&&t.value.copy(c.position)}for(let h=0;h<o.length;h++){const t=o[h],R=t.count;let F=0;for(let m=0;m<t.anchors.length;m++){const b=t.anchors[m];b.node.getWorldPosition(b.world),b.world.x+=b.ox,b.world.y+=b.oy,b.world.z+=b.oz}t.acc+=i*t.spawnRate;let z=Math.floor(t.acc);t.acc-=z,z>R&&(z=R);for(let m=0;m<z;m++)t.spawnN=(t.spawnN+1)%t.anchors.length,B(t,t.anchors[t.spawnN]||t.anchors[0]);const E=t.pos,w=t.vel,v=t.col,k=t.sz,D=t.alpha;for(let m=0;m<R;m++){const b=t.lifeArr[m],V=t.age[m]+i;t.age[m]=V;const y=m*3;if(V>=b){D[m]=0,k[m]=0;continue}F++;const G=V/b,W=1-Math.min(.85,i*1.6);w[y]*=W,w[y+2]*=W,w[y+1]+=i*.55,E[y]+=w[y]*i,E[y+1]+=w[y+1]*i,E[y+2]+=w[y+2]*i,G<.34?I.copy(t.hot).lerp(t.mid,G/.34):I.copy(t.mid).lerp(t.cool,(G-.34)/.66),v[y]=I.r*1.35,v[y+1]=I.g*1.35,v[y+2]=I.b*1.35,k[m]=r.size*(1-G*.78)*(1+Math.sin(V*9+t.seed[m])*.08);const X=Math.min(1,G/.12);D[m]=X*Math.pow(1-G,1.15)}t.alive=F,M+=F,t.geo.attributes.position.needsUpdate=!0,t.geo.attributes.aColor.needsUpdate=!0,t.geo.attributes.aSize.needsUpdate=!0,t.geo.attributes.aAlpha.needsUpdate=!0}return M}function C(){for(;o.length;)O(o[o.length-1])}return{attach:x,detach:P,clear:C,update:S,get trails(){return o},probe:()=>{let e=0,c=0;for(let s=0;s<o.length;s++)e+=o[s].count,c+=o[s].alive;return{ok:o.length>0,trails:o.length,particles:e,alive:c,smoke:U.reduce((s,i)=>s+i.probe().count,0)}},dispose:C}}function ot(n,{count:p=26,radius:a=20,height:f=4.5,opacity:u=.16,drift:g=.22,nearFade:A=3.5,color:_=12564658,size:N=9}={}){const d=Math.max(1,p|0),o=new l.BufferGeometry,r=new Float32Array(d*3),x=new Float32Array(d),O=new Float32Array(d),P=new Float32Array(d),B=new Float32Array(d);for(let t=0;t<d;t++){const R=Math.random()*Math.PI*2,F=Math.sqrt(Math.random())*a;r[t*3]=Math.cos(R)*F,r[t*3+1]=.6+Math.random()*f,r[t*3+2]=Math.sin(R)*F,x[t]=N*(.55+Math.random()*.9),O[t]=.35+Math.random()*.5,P[t]=Math.random()*6.283,B[t]=.55+Math.random()*.9}o.setAttribute("position",new l.BufferAttribute(r,3)),o.setAttribute("aSize",new l.BufferAttribute(x,1)),o.setAttribute("aAlpha",new l.BufferAttribute(O,1));const S=new l.ShaderMaterial({uniforms:{uMap:{value:Y()},uCam:{value:new l.Vector3(0,40,0)},uColor:{value:new l.Color(_)},uOpacity:{value:u}},vertexShader:Q,fragmentShader:Z,transparent:!0,depthWrite:!1,depthTest:!0,blending:l.NormalBlending}),C=new l.Points(o,S);C.frustumCulled=!1,C.renderOrder=4,C.name="smoke-banks",n&&n.add(C);const e=new l.Vector3;let c=0;const s=Math.max(1.2,Number(A)||3.5);function i(t){return t&&e.copy(t),e}function M(t,R,F=null){const z=Number(t);if(!isFinite(z)||z<=0)return;const E=Math.min(z,.1);c+=E,R&&e.copy(R),S.uniforms.uCam.value.copy(F&&F.position?F.position:e),S.uniforms.uOpacity.value=u;for(let w=0;w<d;w++){const v=w*3;if(r[v+1]+=E*g*B[w],r[v]+=Math.sin(c*.21+P[w])*E*.22,r[v+2]+=Math.cos(c*.17+P[w]*1.3)*E*.22,r[v+1]>f){r[v+1]=.4;const m=Math.random()*Math.PI*2,b=Math.sqrt(Math.random())*a;r[v]=e.x+Math.cos(m)*b,r[v+2]=e.z+Math.sin(m)*b}const k=r[v]-e.x,D=r[v+2]-e.z;k*k+D*D>a*a&&(r[v]=e.x+k*.02,r[v+2]=e.z+D*.02,r[v+1]=.5+Math.random()*1.4)}o.attributes.position.needsUpdate=!0}const h={points:C,setFocus:i,update:M,probe:()=>({count:d,radius:a,height:f,opacity:u,focus:e.toArray().map(t=>+t.toFixed(2))}),setOpacity:t=>{S.uniforms.uOpacity.value=Math.max(0,Math.min(1,Number(t)||0))},dispose(){n&&n.remove(C),o.dispose(),S.dispose();const t=U.indexOf(h);return t>=0&&U.splice(t,1),!0}};return U.push(h),h}export{et as createFireTrails,ot as createSmokeBanks};

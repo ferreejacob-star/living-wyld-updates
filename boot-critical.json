@@ -1,0 +1,33 @@
+{
+  "build": 440,
+  "note": "real bytes from disk; labels are the game's words",
+  "totalBytes": 2444182,
+  "totalMB": 2.65,
+  "items": [
+    {
+      "url": "./models/sourced/keeper_male/keeper_male.glb",
+      "label": "Waking the keeper",
+      "bytes": 604124
+    },
+    {
+      "url": "./models/kin/ember-drake.glb",
+      "label": "The Cinder Egg",
+      "bytes": 360008
+    },
+    {
+      "url": "./models/kin-lite/ember-drake.glb",
+      "label": "The Ember Drake",
+      "bytes": 283228
+    },
+    {
+      "url": "./models/land/city-sapling-row.glb",
+      "label": "The first ground",
+      "bytes": 688844
+    },
+    {
+      "url": "./assets/art/regions/town-central-city.webp",
+      "label": "Central City",
+      "bytes": 507978
+    }
+  ]
+}
